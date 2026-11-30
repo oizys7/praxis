@@ -39,6 +39,8 @@ async fn next_chat_seq(
 
 /// 追加一轮问答（用户提问 + 助手回答，同事务两条、seq 连续）。
 /// 只有整轮成功才可见（流式完成后调用，失败轮不落库）。
+/// 返回两条记录的合成 id（"chat-{seq}"，user 在前 assistant 在后）——
+/// 表无 id 列，id 属端特有字段，以稳定 seq 合成（前端 :key / 读回一致性依赖）。
 /// 消费方：commands::chat_stream（chatDone 终态后）。
 pub async fn append_chat_exchange(
     pool: &PgPool,
@@ -47,7 +49,7 @@ pub async fn append_chat_exchange(
     chapter_index: u32,
     question: &str,
     answer: &str,
-) -> Result<(), AgentError> {
+) -> Result<(String, String), AgentError> {
     let phase_idx = i32::try_from(phase_index).unwrap_or(0);
     let chapter_idx = i32::try_from(chapter_index).unwrap_or(0);
     let mut tx = pool
@@ -70,10 +72,11 @@ pub async fn append_chat_exchange(
     .map_err(|e| fail("写入聊天记录", e))?;
     tx.commit().await.map_err(|e| fail("提交聊天事务", e))?;
     info!(%plan_id, phase_index, chapter_index, "章节聊天已落库（一轮问答）");
-    Ok(())
+    Ok((format!("chat-{base}"), format!("chat-{}", base + 1)))
 }
 
 /// 读取本章聊天记录（seq 升序；role/content + 端特有 id/createdAt）。
+/// id 不在库中：以稳定 seq 合成（"chat-{seq}"，与 append_chat_exchange 同规则）。
 pub async fn list_chat_messages(
     pool: &PgPool,
     plan_id: Uuid,
@@ -81,7 +84,7 @@ pub async fn list_chat_messages(
     chapter_index: u32,
 ) -> Result<Vec<ChatMessageDef>, AgentError> {
     let rows = sqlx::query(
-        "SELECT id, role, content, created_at FROM chapter_chats
+        "SELECT seq, role, content, created_at FROM chapter_chats
          WHERE plan_id = $1 AND phase_idx = $2 AND chapter_idx = $3
          ORDER BY seq ASC",
     )
@@ -94,13 +97,13 @@ pub async fn list_chat_messages(
 
     let mut messages = Vec::with_capacity(rows.len());
     for row in rows {
-        let id: Uuid = row.try_get("id").map_err(db_err)?;
+        let seq: i64 = row.try_get("seq").map_err(db_err)?;
         let created_at: chrono::DateTime<chrono::Utc> =
             row.try_get("created_at").map_err(db_err)?;
         messages.push(ChatMessageDef {
             role: row.try_get("role").map_err(db_err)?,
             content: row.try_get("content").map_err(db_err)?,
-            id: Some(id.to_string()),
+            id: Some(format!("chat-{seq}")),
             created_at: Some(created_at.to_rfc3339()),
         });
     }
@@ -213,8 +216,7 @@ pub async fn get_chapter_note(
     let Some(row) = row else {
         return Ok(None);
     };
-    let updated_at: chrono::DateTime<chrono::Utc> =
-        row.try_get("updated_at").map_err(db_err)?;
+    let updated_at: chrono::DateTime<chrono::Utc> = row.try_get("updated_at").map_err(db_err)?;
     Ok(Some(ChapterNoteDef {
         content_md: row.try_get("content_md").map_err(db_err)?,
         updated_at: updated_at.to_rfc3339(),

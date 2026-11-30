@@ -514,7 +514,9 @@ function createBridge({
   /** 章节正文按需生成的分片流：chapter-delta 增量 + 完成后写回内存记录 */
   function streamChapterContent(record, chapter, args) {
     const full = [
-      `## ${chapter.title}`,
+      `# ${chapter.title}`,
+      "",
+      "本章解决「如何把一个大目标拆成能落地的小步骤」的问题——先把环境与工具准备好，再以最小可运行的单元验证每一步。这段导语与页头摘要语义重复，专门用于验证它不会被误标注或引用。",
       "",
       "这一章是 Mock 预览里按需生成的正文：先明确这一章要回答的问题，再把答案拆成可以逐条验证的小步骤。",
       "",
@@ -557,7 +559,7 @@ function createBridge({
   /** 研读聊天回复的分片流：chat-delta 增量 → chat-done 终态（问答落内存） */
   function streamChatReply(record, args, question) {
     const reply =
-      `关于「${question.slice(0, 24)}」：这一章的核心是把问题拆成输入、处理、输出三段，` +
+      `关于「${question.slice(0, 24)}」：这一章的核心是把问题拆成**输入、处理、输出**三段，` +
       "每一段只回答一个问题。建议先复述章节摘要，再对照自检清单逐条确认；" +
       "卡住的地方回到正文对应小节重读一遍，也可以把具体疑问继续发给我。";
     const answer = {

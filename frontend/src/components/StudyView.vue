@@ -27,6 +27,7 @@ import {
   fetchPlanSummaries,
 } from "@/composables/usePlanHistory";
 import {
+  fetchAnnotations,
   fetchChatMessages,
   generateChapterContent,
   saveAnnotation,
@@ -331,6 +332,7 @@ watch(selection, () => {
   chatSending.value = false;
   chatBuf = "";
   void loadChatHistory();
+  void loadAnnotations();
   const planId = selectedPlanId.value;
   const sel = selection.value;
   const chapter = currentChapter.value;
@@ -403,6 +405,8 @@ const chatStreaming = ref<string | null>(null);
 const chatSending = ref(false);
 const chatError = ref<string | null>(null);
 let chatBuf = "";
+/** 聊天轮次代际：每轮发送自增，使上一轮的终态兑底定时器自动失效 */
+let chatGen = 0;
 let chatFlushTimer = 0;
 
 function matchesSelection(payload: {
@@ -471,6 +475,7 @@ async function onSend(question: string) {
   const planId = selectedPlanId.value;
   const sel = selection.value;
   if (!planId || !sel || chatSending.value) return;
+  const gen = ++chatGen;
   chatMessages.value = [
     ...chatMessages.value,
     { role: "user", content: question },
@@ -483,7 +488,7 @@ async function onSend(question: string) {
     await sendChatMessage(planId, sel.p, sel.c, question);
     // 终态兜底：chat-done 通常先于命令返回到达；万一缺失则对账回读历史
     window.setTimeout(() => {
-      if (chatStreaming.value !== null) {
+      if (chatGen === gen && chatStreaming.value !== null) {
         chatStreaming.value = null;
         chatBuf = "";
         void loadChatHistory();
@@ -500,6 +505,23 @@ async function onSend(question: string) {
 
 // ---------------- 标注（保存入口在中栏，列表在右栏） ----------------
 
+/** 本章标注（父侧持有，供中栏持久高亮；列表本体仍由右栏自管） */
+const annotations = ref<ChapterAnnotation[]>([]);
+
+async function loadAnnotations() {
+  const planId = selectedPlanId.value;
+  const sel = selection.value;
+  if (!planId || !sel) {
+    annotations.value = [];
+    return;
+  }
+  try {
+    annotations.value = await fetchAnnotations(planId, sel.p, sel.c);
+  } catch {
+    annotations.value = [];
+  }
+}
+
 const panelRef = ref<InstanceType<typeof StudyPanel> | null>(null);
 const readerRef = ref<InstanceType<typeof StudyReader> | null>(null);
 
@@ -509,13 +531,19 @@ async function onAnnotate(annotation: ChapterAnnotation) {
   try {
     await saveAnnotation(planId, annotation);
     await panelRef.value?.refreshAnnotations();
+    // 中栏持久高亮跟随列表（保存/编辑回写后统一回拉）
+    await loadAnnotations();
   } catch (e) {
     panelRef.value?.reportAnnotationError(normalizeError(e).message);
   }
 }
 
-function onLocate(quote: string) {
-  readerRef.value?.locateQuote(quote);
+function onQuoteChat(quote: string) {
+  panelRef.value?.setChatQuote(quote);
+}
+
+function onLocate(payload: { id: string; quote: string }) {
+  readerRef.value?.locateQuote(payload.quote, payload.id);
 }
 
 // ---------------- 全局事件订阅 ----------------
@@ -890,8 +918,10 @@ function onDocKeydown(event: KeyboardEvent) {
           :phase-index="selection?.p ?? null"
           :chapter-index="selection?.c ?? null"
           :stream="streamState"
+          :annotations="annotations"
           @retry="startGeneration(true)"
           @annotate="onAnnotate"
+          @quote-chat="onQuoteChat"
         />
         <!-- 抽屉遮罩：只盖中栏正文（fixed 全屏会连侧栏/页头一起盖住），
              左右抽屉 z-40 在其上不受影响；点击正文任意处收起抽屉 -->
@@ -954,6 +984,7 @@ function onDocKeydown(event: KeyboardEvent) {
           :chat-sending="chatSending"
           @send="onSend"
           @locate="onLocate"
+          @annotations-changed="loadAnnotations"
         />
       </aside>
     </div>

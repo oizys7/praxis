@@ -3,9 +3,11 @@ import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   Highlighter,
   NotebookPen,
+  Quote,
   Send,
   MessagesSquare,
   Trash2,
+  X,
 } from "lucide-vue-next";
 import {
   deleteAnnotation,
@@ -15,6 +17,7 @@ import {
 } from "@/composables/useStudy";
 import { normalizeError } from "@/composables/useAgent";
 import type { ChapterAnnotation, ChatMessage } from "@/types/agent";
+import MarkdownContent from "./MarkdownContent.vue";
 
 /**
  * StudyPanel：研读页右栏——标注 / 笔记 / 聊天三个分区（选项卡组织）。
@@ -43,11 +46,17 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: "send", question: string): void;
-  (e: "locate", quote: string): void;
+  /** 定位标注：携带标注 id 供中栏按锚点跳转（回退文本匹配） */
+  (e: "locate", payload: { id: string; quote: string }): void;
+  /** 标注被删除后通知父组件（中栏持久高亮需同步移除） */
+  (e: "annotationsChanged"): void;
 }>();
 
 /** 分区：quiet 选项卡，默认聊天 */
 const activeTab = ref<"chat" | "annotations" | "note">("chat");
+/** 选区引用（来自中栏浮动按钮）；随消息发出拼接，或手动移除。
+ * 声明在章节切换 watch 之前：watch immediate 首轮就会清它 */
+const chatQuote = ref<string | null>(null);
 const TABS = [
   { id: "chat", label: "聊天", icon: MessagesSquare },
   { id: "annotations", label: "标注", icon: Highlighter },
@@ -106,6 +115,7 @@ async function onRemoveAnnotation(id: string) {
       id,
     );
     annotations.value = annotations.value.filter((item) => item.id !== id);
+    emit("annotationsChanged");
   } catch (e) {
     annotationError.value = normalizeError(e).message;
   }
@@ -175,6 +185,7 @@ watch(
       noteTimer = undefined;
       void persistNote();
     }
+    chatQuote.value = null; // 引用绑定原章节，切章不随行者丢弃
     void loadNote();
   },
   { immediate: true },
@@ -255,13 +266,57 @@ function submitQuestion() {
   const text = question.value.trim();
   if (!text || props.chatSending) return;
   question.value = "";
+  const quoted = chatQuote.value;
+  chatQuote.value = null;
   chatFollowing = true;
-  emit("send", text);
+  emit("send", quoted ? `${QUOTE_PREFIX}${quoted}」\n\n${text}` : text);
+}
+
+// ---------------- 消息内引用块的展示（样式区分 + 长引用折叠） ----------------
+
+/** 用户消息的引用前缀：发送时拼接、气泡内按它拆分引用与正文输入 */
+const QUOTE_PREFIX = "引用原文：「";
+/** 引用块默认钳 3 行；引用超过该长度才提供展开入口 */
+const QUOTE_EXPAND_LIMIT = 48;
+/** 已展开引用的消息 key（id 缺失时用 m{index} 兜底） */
+const expandedQuoteKey = ref<string | null>(null);
+
+/** 拆出用户消息里的引用与正文输入（无前缀时整段即正文） */
+function splitQuoteContent(content: string): { quote: string | null; text: string } {
+  if (!content.startsWith(QUOTE_PREFIX)) return { quote: null, text: content };
+  const rest = content.slice(QUOTE_PREFIX.length);
+  const end = rest.indexOf("」\n\n");
+  if (end < 0) return { quote: null, text: content };
+  return { quote: rest.slice(0, end), text: rest.slice(end + 3) };
+}
+
+function messageKey(message: ChatMessage, index: number): string {
+  return message.id ?? `m${index}`;
+}
+
+function quoteExpanded(message: ChatMessage, index: number): boolean {
+  return expandedQuoteKey.value === messageKey(message, index);
+}
+
+function messageHasLongQuote(message: ChatMessage): boolean {
+  const { quote } = splitQuoteContent(message.content);
+  return (quote?.length ?? 0) > QUOTE_EXPAND_LIMIT;
+}
+
+function toggleQuoteExpand(message: ChatMessage, index: number): void {
+  const key = messageKey(message, index);
+  expandedQuoteKey.value = quoteExpanded(message, index) ? null : key;
+}
+
+function setChatQuote(quote: string) {
+  chatQuote.value = quote;
+  activeTab.value = "chat";
 }
 
 defineExpose({
   refreshAnnotations,
   activeTab,
+  setChatQuote,
   /** 中栏保存标注失败时由父组件回灌错误（错误展示位在本组件） */
   reportAnnotationError(message: string) {
     annotationError.value = message;
@@ -341,14 +396,48 @@ defineExpose({
           :class="message.role === 'user' ? 'justify-end' : 'justify-start'"
         >
           <div
-            class="max-w-[85%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm leading-relaxed"
+            class="max-w-[85%] break-words rounded-xl px-3 py-2 text-sm leading-relaxed"
             :class="
               message.role === 'user'
                 ? 'bg-primary-3 text-primary-foreground'
                 : 'bg-muted text-foreground'
             "
           >
-            {{ message.content }}
+            <!-- 引用块：与正文输入样式区分；长引用默认 3 行钳制，可展开 -->
+            <div
+              v-if="splitQuoteContent(message.content).quote"
+              data-study-msg-quote
+              class="mb-1.5 rounded-lg border border-primary-foreground/25 bg-background/25 px-2 py-1.5"
+            >
+              <div class="flex items-center gap-1 text-[11px] font-medium opacity-80">
+                <Quote class="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>引用原文</span>
+              </div>
+              <p
+                class="mt-0.5 text-xs leading-relaxed opacity-90"
+                :class="quoteExpanded(message, index) ? '' : 'line-clamp-3'"
+              >
+                {{ splitQuoteContent(message.content).quote }}
+              </p>
+              <button
+                v-if="messageHasLongQuote(message)"
+                type="button"
+                data-study-msg-quote-toggle
+                class="mt-1 text-[11px] underline underline-offset-2 opacity-80 transition-opacity hover:opacity-100"
+                @click="toggleQuoteExpand(message, index)"
+              >
+                {{ quoteExpanded(message, index) ? "收起引用" : "展开引用" }}
+              </button>
+            </div>
+            <span
+              v-if="message.role === 'user'"
+              class="whitespace-pre-wrap"
+              >{{ splitQuoteContent(message.content).text }}</span
+            >
+            <!-- 回答按 Markdown 渲染（与正文同一条 marked→DOMPurify 安全管线） -->
+            <div v-else data-study-chat-md class="chat-markdown text-foreground">
+              <MarkdownContent :content-md="message.content" />
+            </div>
           </div>
         </div>
         <!-- 流式回答：纯文本增量（rAF 节流由父侧缓冲承担） -->
@@ -373,6 +462,22 @@ defineExpose({
         </p>
       </div>
       <form class="shrink-0 border-t p-3" @submit.prevent="submitQuestion">
+        <div
+          v-if="chatQuote"
+          data-study-chat-quote
+          class="mb-2 flex items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5 text-xs text-muted-foreground"
+        >
+          <Quote class="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span class="min-w-0 flex-1 truncate">引用原文：{{ chatQuote }}</span>
+          <button
+            type="button"
+            aria-label="移除引用"
+            class="shrink-0 rounded p-0.5 transition-colors hover:bg-background hover:text-foreground"
+            @click="chatQuote = null"
+          >
+            <X class="h-3 w-3" aria-hidden="true" />
+          </button>
+        </div>
         <div class="flex items-end gap-2">
           <textarea
             v-model="question"
@@ -427,7 +532,7 @@ defineExpose({
             type="button"
             class="block w-full text-left"
             :aria-label="`定位标注：${item.quote.slice(0, 20)}`"
-            @click="emit('locate', item.quote)"
+            @click="emit('locate', { id: item.id, quote: item.quote })"
           >
             <span
               class="line-clamp-3 border-l-2 border-primary-3 pl-2 text-xs leading-relaxed text-foreground/85"

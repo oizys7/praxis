@@ -39,11 +39,11 @@ use crate::error::AgentError;
 use crate::plan_state;
 use crate::plan_store::{self, PlanRequestRow};
 use crate::protocol::{
-    parse_ndjson_line, parse_ws_envelope, ChapterAnnotationDef, ChapterDeltaEvent,
-    ChapterNoteDef, ChatDeltaEvent, ChatDoneEvent, ChatErrorEvent, ChatMessageDef,
-    ChatRequest, ChatStreamEvent, MonthCalendarDay, PlanProgressEnvelope,
+    parse_chat_ndjson_line, parse_ndjson_line, parse_ws_envelope, ChapterAnnotationDef,
+    ChapterDeltaEvent, ChapterNoteDef, ChatDeltaEvent, ChatDoneEvent, ChatErrorEvent,
+    ChatMessageDef, ChatRequest, ChatStreamEvent, MonthCalendarDay, PlanProgressEnvelope,
     PlanProgressEvent, PlanRecord, PlanRequest, PlanResponse, PlanSummary, RegenOutline,
-    RegenRequest, StreamEvent, YearHeatmapDay, parse_chat_ndjson_line,
+    RegenRequest, StreamEvent, YearHeatmapDay,
 };
 use crate::schedule;
 use crate::settings::{load_settings, save_settings_to_disk, AgentSettings};
@@ -1520,8 +1520,8 @@ pub async fn chat_stream(
 
     let started = std::time::Instant::now();
     let req_id = new_request_id();
-    let plan_uuid =
-        Uuid::parse_str(&plan_id).map_err(|_| AgentError::Service(format!("无效的计划 id：{plan_id}")))?;
+    let plan_uuid = Uuid::parse_str(&plan_id)
+        .map_err(|_| AgentError::Service(format!("无效的计划 id：{plan_id}")))?;
     let question = question.trim().to_string();
     if question.is_empty() {
         return Err(AgentError::Service("提问内容不能为空".into()));
@@ -1560,8 +1560,7 @@ pub async fn chat_stream(
         )));
     };
     let chapter_title: String = chapter_row.try_get("title").map_err(db::db_err)?;
-    let chapter_content_md: String =
-        chapter_row.try_get("content_md").map_err(db::db_err)?;
+    let chapter_content_md: String = chapter_row.try_get("content_md").map_err(db::db_err)?;
 
     // 历史：取最近 20 条（时间升序随请求携带；全部历史仍在库里）
     let mut history =
@@ -1596,8 +1595,14 @@ pub async fn chat_stream(
         let body = String::from_utf8_lossy(&body_bytes);
         let snippet: String = body.chars().take(200).collect();
         warn!(%req_id, http_status = %status, body = %snippet, "聊天流式端点返回非 2xx");
-        emit_chat_error(&app, plan_uuid, phase_index, chapter_index, "service",
-            &format!("Agent 服务返回 HTTP {status}"));
+        emit_chat_error(
+            &app,
+            plan_uuid,
+            phase_index,
+            chapter_index,
+            "service",
+            &format!("Agent 服务返回 HTTP {status}"),
+        );
         return Err(AgentError::Service(format!("Agent 服务返回 HTTP {status}")));
     }
 
@@ -1605,24 +1610,41 @@ pub async fn chat_stream(
     let mut answer = String::new();
     let mut outcome: Result<(), AgentError> = Ok(());
     loop {
-        let next = match tokio::time::timeout(STREAM_IDLE_TIMEOUT, next_line(&mut response, &mut buffer)).await {
-            Ok(result) => result?,
-            Err(_) => {
-                let message = format!(
-                    "聊天流已 {} 秒没有任何进展，已中断，请重试",
-                    STREAM_IDLE_TIMEOUT.as_secs()
-                );
-                warn!(%req_id, "聊天 NDJSON 流空闲超时");
-                emit_chat_error(&app, plan_uuid, phase_index, chapter_index, "service", &message);
-                outcome = Err(AgentError::Service(message));
-                break;
-            }
-        };
+        let next =
+            match tokio::time::timeout(STREAM_IDLE_TIMEOUT, next_line(&mut response, &mut buffer))
+                .await
+            {
+                Ok(result) => result?,
+                Err(_) => {
+                    let message = format!(
+                        "聊天流已 {} 秒没有任何进展，已中断，请重试",
+                        STREAM_IDLE_TIMEOUT.as_secs()
+                    );
+                    warn!(%req_id, "聊天 NDJSON 流空闲超时");
+                    emit_chat_error(
+                        &app,
+                        plan_uuid,
+                        phase_index,
+                        chapter_index,
+                        "service",
+                        &message,
+                    );
+                    outcome = Err(AgentError::Service(message));
+                    break;
+                }
+            };
         let Some(line) = next else {
             // 流自然结束：没有终态事件属服务端异常流
             if answer.is_empty() {
                 let message = "聊天流提前中断，未收到最终结果，请重试".to_string();
-                emit_chat_error(&app, plan_uuid, phase_index, chapter_index, "service", &message);
+                emit_chat_error(
+                    &app,
+                    plan_uuid,
+                    phase_index,
+                    chapter_index,
+                    "service",
+                    &message,
+                );
                 outcome = Err(AgentError::Service(message));
             }
             break;
@@ -1645,27 +1667,49 @@ pub async fn chat_stream(
                 }
             }
             ChatStreamEvent::ChatDone { message } => {
-                // 完整回答以服务端终态为准；成功轮才落库（失败轮不残留半句）
+                // 完整回答以服务端终态为准；成功轮才落库（失败轮不残留半句）。
+                // 契约：id/createdAt 落库后由 Rust 生成——落库成功则合成 id
+                // （chat-{seq}）随 chat-done 下发；落库失败才退回 None。
                 let content = message.content.clone();
-                let payload = ChatDoneEvent {
-                    plan_id: plan_uuid.to_string(),
+                let stored = study_store::append_chat_exchange(
+                    &pool,
+                    plan_uuid,
                     phase_index,
                     chapter_index,
-                    message: ChatMessageDef {
+                    &question,
+                    &content,
+                )
+                .await;
+                let message_def = match &stored {
+                    Ok((_user_id, assistant_id)) => ChatMessageDef {
+                        role: "assistant".into(),
+                        content: content.clone(),
+                        id: Some(assistant_id.clone()),
+                        created_at: Some(chrono::Utc::now().to_rfc3339()),
+                    },
+                    Err(_) => ChatMessageDef {
                         role: "assistant".into(),
                         content: content.clone(),
                         id: None,
                         created_at: None,
                     },
                 };
-                if let Err(e) = study_store::append_chat_exchange(
-                    &pool, plan_uuid, phase_index, chapter_index, &question, &content,
-                )
-                .await
-                {
+                let payload = ChatDoneEvent {
+                    plan_id: plan_uuid.to_string(),
+                    phase_index,
+                    chapter_index,
+                    message: message_def,
+                };
+                if let Err(e) = stored {
                     warn!(%req_id, error = %e, "聊天记录落库失败，不影响终态推送");
-                    emit_chat_error(&app, plan_uuid, phase_index, chapter_index, "internal",
-                        &format!("聊天记录保存失败：{e}"));
+                    emit_chat_error(
+                        &app,
+                        plan_uuid,
+                        phase_index,
+                        chapter_index,
+                        "internal",
+                        &format!("聊天记录保存失败：{e}"),
+                    );
                 }
                 if let Err(e) = app.emit("chat-done", &payload) {
                     warn!(%req_id, error = %e, "chat-done 事件推送失败");
@@ -1746,8 +1790,7 @@ pub async fn list_annotations(
 ) -> Result<Vec<ChapterAnnotationDef>, AgentError> {
     let config = load_db_config();
     let pool = db::pool(&config).await?;
-    study_store::list_annotations(&pool, db::parse_id(&plan_id)?, phase_index, chapter_index)
-        .await
+    study_store::list_annotations(&pool, db::parse_id(&plan_id)?, phase_index, chapter_index).await
 }
 
 /// 删除选区标注（幂等）
@@ -1779,8 +1822,7 @@ pub async fn get_chapter_note(
 ) -> Result<Option<ChapterNoteDef>, AgentError> {
     let config = load_db_config();
     let pool = db::pool(&config).await?;
-    study_store::get_chapter_note(&pool, db::parse_id(&plan_id)?, phase_index, chapter_index)
-        .await
+    study_store::get_chapter_note(&pool, db::parse_id(&plan_id)?, phase_index, chapter_index).await
 }
 
 /// 保存章节笔记（一章至多一行，upsert；contentMd 空串 = 清空）

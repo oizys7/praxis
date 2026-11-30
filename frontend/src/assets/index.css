@@ -217,6 +217,46 @@
       background-color: transparent;
     }
   }
+  /* 标注持久高亮：StudyReader 高亮引擎 splitText 动态包裹 mark（v-html
+     内容，样式必须全局）；半透明荧光黄明暗两主题均可读，跨行 clone 圆角 */
+  mark.annotation-mark {
+    background-color: hsl(45 100% 55% / 0.32);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0.05em 0.1em;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  /* 伴学聊天气泡内的 Markdown（StudyPanel data-study-chat-md）：沿用
+     markdown-code 安全管线，但标题/间距收敛到聊天尺度 */
+  .chat-markdown .markdown-code {
+    font-size: inherit;
+  }
+  .chat-markdown .markdown-code h1 {
+    font-size: 1.15em;
+    margin: 0.6em 0 0.3em;
+  }
+  .chat-markdown .markdown-code h2 {
+    font-size: 1.05em;
+    margin: 0.6em 0 0.3em;
+  }
+  .chat-markdown .markdown-code h3,
+  .chat-markdown .markdown-code h4 {
+    font-size: 1em;
+    margin: 0.5em 0 0.3em;
+  }
+  .chat-markdown .markdown-code p,
+  .chat-markdown .markdown-code ul,
+  .chat-markdown .markdown-code ol,
+  .chat-markdown .markdown-code pre {
+    margin: 0.4em 0;
+  }
+  .chat-markdown .markdown-code > :first-child {
+    margin-top: 0;
+  }
+  .chat-markdown .markdown-code > :last-child {
+    margin-bottom: 0;
+  }
 }
 @layer utilities {
   .scroll-stable {

@@ -16,10 +16,11 @@ export interface StudyStreamState {
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
 import {
   BookOpenText,
   Highlighter,
+  Quote,
   RotateCcw,
   TriangleAlert,
 } from "lucide-vue-next";
@@ -40,18 +41,25 @@ import type { Chapter, ChapterAnnotation } from "@/types/agent";
  * 渲染父侧节流后的累积文本，终态以 get_plan 回读内容为准。
  *
  * 选区标注：document 级 mouseup + selectionchange 统一捕获中栏选区 →
- * 浮动「标注」按钮 → 可选评论保存（quote 必填，comment 可选 = 纯划线）。
+ * 浮动「标注 / 引用」按钮 → 标注可选评论保存（quote 必填，comment 可选 =
+ * 纯划线）；引用把 quote 抛给父组件灌入聊天输入区。
+ * 标注持久高亮：annotations 变化后对全量态正文做 DOM 后处理（去空白
+ * 匹配 quote → splitText 包 mark），幂等（先拆旧 mark 再重建，删除标注
+ * 即同步消高亮）；纯 DOM API 操作，不碰 innerHTML（XSS 红线）。
  */
 const props = defineProps<{
   chapter: Chapter | null;
   phaseIndex: number | null;
   chapterIndex: number | null;
   stream: StudyStreamState;
+  /** 本章标注列表（父组件持有，保存/删除后回拉）；用于正文持久高亮 */
+  annotations: ChapterAnnotation[];
 }>();
 
 const emit = defineEmits<{
   (e: "retry"): void;
   (e: "annotate", annotation: ChapterAnnotation): void;
+  (e: "quoteChat", quote: string): void;
 }>();
 
 const KIND_LABELS: Record<string, string> = {
@@ -224,6 +232,39 @@ function bubblePosition(rect: DOMRect): { x: number; y: number } {
   return { x, y: above };
 }
 
+/** 文本节点归到宿主元素（元素节点则原样返回） */
+function ownerElementOf(node: Node | null): HTMLElement | null {
+  if (!node) return null;
+  return node.nodeType === Node.TEXT_NODE
+    ? node.parentElement
+    : (node as HTMLElement);
+}
+
+/** 不参与标注/引用/高亮匹配的范围：页头、正文章节标题、语义重复导语 */
+const EXCLUDED_SELECTOR = "header, h1, [data-study-exclude]";
+
+/**
+ * 正文中与页头语义重复的开头导语（LLM 固定以「本章解决…」开段）打排除
+ * 标记：同一段文字在页面出现两次，文本匹配必然错位，索引不参与。
+ */
+function excludeRepeatedHead(content: HTMLElement): void {
+  for (const el of content.querySelectorAll("[data-study-exclude]")) {
+    delete (el as HTMLElement).dataset.studyExclude;
+  }
+  // 正文被 .markdown-code 包裹，firstElementChild 是包装层；从文档序找
+  // 第一个标题/段落起跳，跳过开头标题后取其后的第一个段落
+  let node: Element | null = content.querySelector(
+    "h1, h2, h3, h4, h5, h6, p",
+  );
+  while (node && /^H[1-6]$/.test(node.tagName)) node = node.nextElementSibling;
+  if (
+    node?.tagName === "P" &&
+    (node.textContent ?? "").trimStart().startsWith("本章解决")
+  ) {
+    (node as HTMLElement).dataset.studyExclude = "1";
+  }
+}
+
 /**
  * 从当前窗口选区解析「标注」气泡（无有效选区即收起）。
  * 只响应锚点在中栏内部的选区；跨元素拖拽选区同样成立。
@@ -236,12 +277,26 @@ function evaluateSelection() {
     pick.value = null;
     return;
   }
-  const anchor = selection.anchorNode;
-  if (!anchor || !rootEl.value?.contains(anchor)) {
+  // 选区两端都必须落在全量正文内，且不落在章节标题（h1）或语义重复导语
+  // （data-study-exclude）上：页头标题与正文 h1 是同一文本的两次呈现，
+  // 选中它们只会产生错位的标注/引用
+  const content = rootEl.value?.querySelector("[data-study-content]");
+  const range = selection.getRangeAt(0);
+  const startEl = ownerElementOf(range.startContainer);
+  const endEl = ownerElementOf(range.endContainer);
+  if (
+    !content ||
+    !startEl ||
+    !endEl ||
+    !content.contains(startEl) ||
+    !content.contains(endEl) ||
+    startEl.closest(EXCLUDED_SELECTOR) ||
+    endEl.closest(EXCLUDED_SELECTOR)
+  ) {
     pick.value = null;
     return;
   }
-  const rect = selection.getRangeAt(0).getBoundingClientRect();
+  const rect = range.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) {
     pick.value = null;
     return;
@@ -282,6 +337,14 @@ function openAnnotate() {
   if (!pick.value) return;
   annotating.value = true;
   comment.value = "";
+}
+
+/** 选区引用到聊天：清选区态后把 quote 交给父组件（灌入聊天输入区） */
+function quoteToChat() {
+  if (!pick.value) return;
+  emit("quoteChat", pick.value.quote);
+  pick.value = null;
+  window.getSelection()?.removeAllRanges();
 }
 
 function cancelAnnotate() {
@@ -337,41 +400,75 @@ watch(annotating, (open) => {
   }
 });
 
-// ---------------- 标注定位（右栏点击条目 → 滚动到原文并闪烁） ----------------
+// ---------------- 标注定位与持久高亮（跨元素选区的去空白匹配共用） ----------------
+
+interface TextIndex {
+  /** 去空白字符的来源节点与节点内偏移（与 haystack 逐字符对齐） */
+  owners: { node: Text; offset: number }[];
+  /** 根内全部文本节点去空白拼接的长串 */
+  haystack: string;
+}
 
 /**
- * 跨元素选区的引用定位：选区文本会夹入换行，且加粗/行内代码会把一句话
- * 切成多个文本节点，逐字面匹配必然漏配。做法：把根内全部文本节点拼成
+ * 跨元素选区的引用定位/高亮共同底座：选区文本会夹入换行，且加粗/行内代码
+ * 会把一句话切成多个文本节点，逐字面匹配必然漏配。把根内全部文本节点拼成
  * 去空白长串并记录每个字符的来源节点，再依次尝试「整段规范化 quote →
- * 各行 ≥6 字规范化片段」，任一命中即把命中起点所在块滚入视口并闪烁。
+ * 各行 ≥6 字规范化片段」。
  */
-function locateQuote(quote: string) {
-  const root = rootEl.value;
-  if (!root || !quote.trim()) return;
+function buildTextIndex(root: HTMLElement): TextIndex {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const owners: Text[] = [];
+  const owners: TextIndex["owners"] = [];
   let haystack = "";
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = (node as Text).parentElement;
+    // 页头/章节标题/导语段不进索引：文本匹配不会命中重复呈现的标题
+    if (el?.closest(EXCLUDED_SELECTOR)) continue;
     const text = node.textContent ?? "";
     // 按码元遍历（不用 for-of）：owners 与 haystack 必须逐字符对齐
     for (let i = 0; i < text.length; i++) {
       if (/\s/.test(text[i]!)) continue;
-      owners.push(node as Text);
+      owners.push({ node: node as Text, offset: i });
       haystack += text[i];
     }
   }
+  return { owners, haystack };
+}
+
+function findQuote(index: TextIndex, quote: string) {
   const segments = [quote.replace(/\s+/g, "")];
   for (const line of quote.split(/\r?\n/)) {
     const norm = line.replace(/\s+/g, "");
     if (norm.length >= 6) segments.push(norm);
   }
-  let at = -1;
   for (const segment of segments) {
-    at = haystack.indexOf(segment);
-    if (at >= 0) break;
+    const at = index.haystack.indexOf(segment);
+    if (at >= 0) return { at, len: segment.length };
   }
-  if (at < 0) return;
-  const el = owners[at]?.parentElement;
+  return null;
+}
+
+/**
+ * 定位标注：优先按高亮锚点 id（mark[data-annotation-id]）直达——文本匹配
+ * 只作回退（正文改写后高亮重建失败时）；命中块滚入视口并闪烁。
+ */
+function locateQuote(quote: string, annotationId?: string) {
+  const root = rootEl.value;
+  if (!root || !quote.trim()) return;
+  let el: HTMLElement | null = null;
+  if (annotationId) {
+    el = root.querySelector<HTMLElement>(
+      `mark[data-study-annotation][data-annotation-id="${CSS.escape(annotationId)}"]`,
+    );
+  }
+  if (!el) {
+    // 文本匹配限制在全量正文内（与高亮/选区同一索引口径，页头不参与）
+    const content = root.querySelector("[data-study-content]");
+    if (!content) return;
+    const index = buildTextIndex(content as HTMLElement);
+    const hit = findQuote(index, quote);
+    if (!hit) return;
+    el = index.owners[hit.at]?.node.parentElement ?? null;
+  }
   if (!el) return;
   const block =
     el.closest<HTMLElement>("p, h2, h3, h4, li, pre, blockquote, td") ?? el;
@@ -382,6 +479,72 @@ function locateQuote(quote: string) {
   block.classList.add("annotation-flash");
   window.setTimeout(() => block.classList.remove("annotation-flash"), 1800);
 }
+
+/**
+ * 把去空白命中区间包进 mark：同一来源节点的贡献字符在 owners 上连续，
+ * 取节点内 [minOffset, maxOffset) 后从文档序后往前逐节点 splitText 两次
+ * （先尾后首）分离命中段再包裹，前面的切分不影响后面的偏移。
+ */
+function wrapRange(
+  owners: TextIndex["owners"],
+  at: number,
+  len: number,
+  annotationId?: string,
+): boolean {
+  const first = owners[at]?.node.parentElement;
+  if (first?.closest("mark[data-study-annotation]")) return false; // 已高亮：幂等跳过
+  const spans = new Map<Text, { start: number; end: number }>();
+  for (let i = at; i < at + len; i++) {
+    const item = owners[i]!;
+    const cur = spans.get(item.node);
+    if (cur) {
+      cur.start = Math.min(cur.start, item.offset);
+      cur.end = Math.max(cur.end, item.offset + 1);
+    } else {
+      spans.set(item.node, { start: item.offset, end: item.offset + 1 });
+    }
+  }
+  // owners 插入序即文档序；倒序处理保证 splitText 后的偏移不失真
+  for (const [node, span] of [...spans.entries()].reverse()) {
+    node.splitText(span.end); // 尾段分离（返回值弃置，留在原地）
+    const mid = node.splitText(span.start); // 命中段成为独立节点
+    const mark = document.createElement("mark");
+    mark.dataset.studyAnnotation = "";
+    // 锚点 id：标注列表跳转按 mark 直达，不再依赖文本重匹配
+    if (annotationId) mark.dataset.annotationId = annotationId;
+    mark.className = "annotation-mark";
+    mid.parentNode?.insertBefore(mark, mid);
+    mark.appendChild(mid);
+  }
+  return true;
+}
+
+/**
+ * 标注持久高亮：仅全量态（data-study-content 已渲染）执行；先拆全部旧
+ * mark 再重建——保存/删除/切章后与 annotations 列表始终最终一致。
+ */
+function highlightAnnotations() {
+  const root = rootEl.value;
+  const content = root?.querySelector("[data-study-content]");
+  if (!root || !content) return;
+  for (const mark of root.querySelectorAll("mark[data-study-annotation]")) {
+    mark.replaceWith(...mark.childNodes);
+  }
+  excludeRepeatedHead(content as HTMLElement);
+  if (!props.annotations.length) return;
+  const index = buildTextIndex(content as HTMLElement);
+  for (const annotation of props.annotations) {
+    if (!annotation.quote.trim()) continue;
+    const hit = findQuote(index, annotation.quote);
+    if (hit) wrapRange(index.owners, hit.at, hit.len, annotation.id);
+  }
+}
+
+watch(
+  () => [props.annotations, contentMd.value] as const,
+  () => void nextTick(highlightAnnotations),
+);
+onMounted(() => void nextTick(highlightAnnotations));
 
 /** 评论浮层定位（模板不可直接访问 window，视口钳制在脚本内完成） */
 const popStyle = computed(() => {
@@ -528,21 +691,34 @@ defineExpose({ locateQuote });
       </template>
     </div>
 
-    <!-- 选区浮动「标注」按钮 -->
+    <!-- 选区浮动按钮组：标注 / 引用到聊天 -->
     <div
       v-if="pick && !annotating"
       class="fixed z-50 -translate-x-1/2"
       :style="{ left: `${pick.x}px`, top: `${pick.y}px` }"
     >
-      <button
-        type="button"
+      <div
+        class="flex items-center gap-1 rounded-full border bg-popover p-1 shadow-lg"
         data-study-annotate
-        class="flex min-h-9 items-center gap-1.5 rounded-full border bg-popover px-3 text-xs font-medium shadow-lg transition-colors hover:border-primary/40 hover:text-primary"
-        @click="openAnnotate"
       >
-        <Highlighter class="h-3.5 w-3.5" aria-hidden="true" />
-        标注
-      </button>
+        <button
+          type="button"
+          class="flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:border-primary/40 hover:text-primary"
+          @click="openAnnotate"
+        >
+          <Highlighter class="h-3.5 w-3.5" aria-hidden="true" />
+          标注
+        </button>
+        <button
+          type="button"
+          data-study-quote-chat
+          class="flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors hover:border-primary/40 hover:text-primary"
+          @click="quoteToChat"
+        >
+          <Quote class="h-3.5 w-3.5" aria-hidden="true" />
+          引用
+        </button>
+      </div>
     </div>
 
     <!-- 标注评论浮层：quote 必填已带，comment 可选（纯划线直接保存） -->

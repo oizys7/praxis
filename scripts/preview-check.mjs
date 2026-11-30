@@ -1699,7 +1699,7 @@ async function main() {
         return !!document.querySelector('[data-study-annotate]');
       })()`),
     );
-    await evaluate("document.querySelector('[data-study-annotate]')?.click()");
+    await evaluate("document.querySelector('[data-study-annotate] button')?.click()");
     check(
       "标注评论浮层打开",
       await waitFor(
@@ -1737,7 +1737,7 @@ async function main() {
       selection.addRange(range);
       root.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      document.querySelector('[data-study-annotate]')?.click();
+      document.querySelector('[data-study-annotate] button')?.click();
       return true;
     })()`);
     check(
@@ -1767,6 +1767,66 @@ async function main() {
         "(document.querySelector('[data-study-annotation-item]')?.textContent ?? '').includes('拆解思想标注')",
       ),
     );
+    // 标注持久高亮：保存后正文对应文字立即包上 mark（DOM 后处理，非静态样式）
+    check(
+      "标注后正文文字持久高亮",
+      await waitFor(
+        "[...document.querySelectorAll('mark[data-study-annotation]')].some((m) => (m.textContent ?? '').includes('自检清单'))",
+        3000,
+      ),
+    );
+
+    // 标注/引用捕获范围：页头标题与正文章节标题（h1）不参与——选区完全落在
+    // data-study-content 且不在 h1/[data-study-exclude] 内才浮现按钮
+    check(
+      "页头章节标题选区不触发标注按钮",
+      await evaluate(`(async () => {
+        const head = document.querySelector('[data-study-reader] header h2');
+        if (!head) return false;
+        const range = document.createRange();
+        range.selectNodeContents(head);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.querySelector('[data-study-reader]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        return !document.querySelector('[data-study-annotate]');
+      })()`),
+    );
+    check(
+      "正文章节标题（h1）选区不触发标注按钮",
+      await evaluate(`(async () => {
+        const h1 = document.querySelector('[data-study-content] h1');
+        if (!h1) return false;
+        const range = document.createRange();
+        range.selectNodeContents(h1);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.querySelector('[data-study-content]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        return !document.querySelector('[data-study-annotate]');
+      })()`),
+    );
+    check(
+      "「本章解决」导语段选区不触发标注按钮",
+      await evaluate(`(async () => {
+        const first = document.querySelector('[data-study-content] p');
+        if (!first || !(first.textContent ?? '').startsWith('本章解决')) return 'no-paragraph';
+        const range = document.createRange();
+        range.setStart(first.firstChild, 0);
+        range.setEnd(first.firstChild, Math.min(20, (first.firstChild.textContent ?? '').length));
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.querySelector('[data-study-content]').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        return {
+          exclude: first.getAttribute('data-study-exclude'),
+          btn: !!document.querySelector('[data-study-annotate]'),
+        };
+      })()`),
+    );
     await evaluate(
       "document.querySelector('[data-study-tab=\"annotations\"]')?.click()",
     );
@@ -1787,6 +1847,13 @@ async function main() {
       "标注删除后列表清空",
       await waitFor(
         "document.querySelectorAll('[data-study-annotation-item]').length === 0",
+        3000,
+      ),
+    );
+    check(
+      "标注删除后正文高亮同步移除",
+      await waitFor(
+        "document.querySelectorAll('mark[data-study-annotation]').length === 0",
         3000,
       ),
     );
@@ -1863,6 +1930,13 @@ async function main() {
       ),
     );
     check(
+      "AI 回答按 Markdown 渲染（加粗生效、无源码星号）",
+      await waitFor(
+        "(() => { const md = document.querySelector('[data-study-chat-md]'); return !!md && md.querySelector('strong') !== null && !md.textContent.includes('**'); })()",
+        2000,
+      ),
+    );
+    check(
       "用户消息气泡有色底（与助手气泡可区分）",
       await evaluate(`(() => {
         const bubbles = [...document.querySelectorAll('[data-study-chat-message] > div')];
@@ -1894,6 +1968,119 @@ async function main() {
       ),
     );
     await shotStudy("three-column-final");
+
+    // 选区引用到聊天：浮动按钮组第二按钮 → 引用胶囊入输入区 → 发送拼接引用原文
+    const quoteChatPicked = await evaluate(`(async () => {
+      const root = document.querySelector('[data-study-content]');
+      if (!root) return false;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node && !(node.textContent ?? '').includes('自检清单')) node = walker.nextNode();
+      if (!node) return false;
+      const start = (node.textContent ?? '').indexOf('自检清单');
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + 4);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      root.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return !!document.querySelector('[data-study-quote-chat]');
+    })()`);
+    check("选区浮现引用按钮（与标注并列）", quoteChatPicked);
+    await evaluate("document.querySelector('[data-study-quote-chat]')?.click()");
+    check(
+      "引用后聊天面板激活且胶囊入输入区",
+      await waitFor(
+        "!!document.querySelector('[data-study-chat-quote]') && document.querySelector('[data-study-tab=\"chat\"]')?.getAttribute('aria-selected') === 'true'",
+        2000,
+      ),
+    );
+    // 与上方聊天段同构：设置输入与点发送分两次 evaluate，中间隔一帧
+    //（v-model 更新后的 disabled 解除要等 Vue 渲染 flush，同步 click 会被忽略）
+    await evaluate(`(() => {
+      const input = document.querySelector('[data-study-chat-input]');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      set.call(input, '这段在讲什么？');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await evaluate("document.querySelector('[aria-label=\"发送\"]')?.click()");
+    check(
+      "引用随消息发送（含引用原文前缀）",
+      await waitFor(
+        "[...document.querySelectorAll('[data-study-chat-message]')].some((el) => el.textContent.includes('引用原文') && el.textContent.includes('自检清单'))",
+        4000,
+      ),
+    );
+    check(
+      "发送后引用胶囊清除",
+      await waitFor("!document.querySelector('[data-study-chat-quote]')", 2000),
+    );
+    check(
+      "消息内引用块与正文样式区分",
+      await waitFor(
+        "(() => { const q = document.querySelector('[data-study-msg-quote]'); return !!q && q.textContent.includes('引用原文') && q.textContent.includes('自检清单'); })()",
+        2000,
+      ),
+    );
+
+    // 长引用折叠：长文本选区引用发送后，气泡内引用块默认钳 3 行、可展开。
+    // 选区跨段落 + 引用块（非排除段），总长超 48 字阈值
+    const longQuotePicked = await evaluate(`(async () => {
+      const root = document.querySelector('[data-study-content]');
+      if (!root) return false;
+      const p = [...root.querySelectorAll('p')].find((el) => (el.textContent ?? '').includes('按需生成的正文'));
+      const bq = root.querySelector('blockquote');
+      if (!p || !p.firstChild || !bq) return false;
+      const range = document.createRange();
+      range.setStart(p.firstChild, 0);
+      range.setEnd(bq, bq.childNodes.length);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      root.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return !!document.querySelector('[data-study-quote-chat]');
+    })()`);
+    check("长文本选区浮现引用按钮", longQuotePicked);
+    await evaluate("document.querySelector('[data-study-quote-chat]')?.click()");
+    check(
+      "长引用胶囊入输入区",
+      await waitFor("!!document.querySelector('[data-study-chat-quote]')", 2000),
+    );
+    // 上一轮 AI 回答流式未完时 chatSending=true 会禁用发送——先等它结束
+    await waitFor("!document.querySelector('[data-study-chat-streaming]')", 6000);
+    await evaluate(`(() => {
+      const input = document.querySelector('[data-study-chat-input]');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      set.call(input, '这段在讲什么？');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await evaluate("document.querySelector('[aria-label=\"发送\"]').click()");
+    // 等 chat-done 落库后再断言折叠状态
+    await waitFor("!document.querySelector('[data-study-chat-streaming]')", 6000);
+    check(
+      "长引用默认折叠（3 行钳制 + 展开按钮）",
+      await waitFor(
+        "(() => { const qs = [...document.querySelectorAll('[data-study-msg-quote]')]; return qs.some((q) => q.querySelector('[data-study-msg-quote-toggle]') !== null); })()",
+        4000,
+      ),
+    );
+    check(
+      "长引用行数钳制值为 3",
+      await evaluate(
+        "(() => { const q = [...document.querySelectorAll('[data-study-msg-quote]')].find((q) => q.querySelector('[data-study-msg-quote-toggle]')); const p = q?.querySelector('p'); return !!p && getComputedStyle(p).webkitLineClamp === '3'; })()",
+      ),
+    );
+    await evaluate("document.querySelector('[data-study-msg-quote-toggle]')?.click()");
+    check(
+      "点击展开后取消行数钳制",
+      await waitFor(
+        "(() => { const q = [...document.querySelectorAll('[data-study-msg-quote]')].find((x) => x.querySelector('[data-study-msg-quote-toggle]')); const p = q?.querySelector('p'); return !!p && getComputedStyle(p).webkitLineClamp === 'none'; })()",
+        2000,
+      ),
+    );
 
     // 跨行引用定位（评审 P1-5）：引用起点跨行内代码节点（reading_minutes
     // 被拆成多个文本节点），逐字面单节点匹配必失败——规范化拼接后应命中
@@ -1941,7 +2128,7 @@ async function main() {
         crossQuote.includes("\n") &&
         (await evaluate("!!document.querySelector('[data-study-annotate]')")),
     );
-    await evaluate("document.querySelector('[data-study-annotate]')?.click()");
+    await evaluate("document.querySelector('[data-study-annotate] button')?.click()");
     await waitFor(
       "!!document.querySelector('[data-study-annotate-pop]')",
       2000,
