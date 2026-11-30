@@ -103,7 +103,7 @@
     "ChapterAnnotation": {
       "required": ["quote"],
       "fields": ["quote", "comment"],
-      "extra": ["id", "createdAt", "phaseIndex", "chapterIndex"]
+      "extra": ["id", "createdAt", "phaseIndex", "chapterIndex", "anchorBlock", "anchorStart", "anchorLength"]
     },
     "ChapterNote": {
       "required": [],

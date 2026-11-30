@@ -407,6 +407,9 @@ const chatError = ref<string | null>(null);
 let chatBuf = "";
 /** 聊天轮次代际：每轮发送自增，使上一轮的终态兑底定时器自动失效 */
 let chatGen = 0;
+/** 历史加载代际：快速切章时慢响应不回写新章数据（竞态守卫） */
+let chatLoadGen = 0;
+let annoLoadGen = 0;
 let chatFlushTimer = 0;
 
 function matchesSelection(payload: {
@@ -458,6 +461,7 @@ function onChatError(payload: ChatErrorEvent) {
 }
 
 async function loadChatHistory() {
+  const gen = ++chatLoadGen;
   const planId = selectedPlanId.value;
   const sel = selection.value;
   if (!planId || !sel) {
@@ -465,9 +469,10 @@ async function loadChatHistory() {
     return;
   }
   try {
-    chatMessages.value = await fetchChatMessages(planId, sel.p, sel.c);
+    const messages = await fetchChatMessages(planId, sel.p, sel.c);
+    if (gen === chatLoadGen) chatMessages.value = messages;
   } catch {
-    chatMessages.value = [];
+    if (gen === chatLoadGen) chatMessages.value = [];
   }
 }
 
@@ -509,6 +514,7 @@ async function onSend(question: string) {
 const annotations = ref<ChapterAnnotation[]>([]);
 
 async function loadAnnotations() {
+  const gen = ++annoLoadGen;
   const planId = selectedPlanId.value;
   const sel = selection.value;
   if (!planId || !sel) {
@@ -516,9 +522,10 @@ async function loadAnnotations() {
     return;
   }
   try {
-    annotations.value = await fetchAnnotations(planId, sel.p, sel.c);
+    const list = await fetchAnnotations(planId, sel.p, sel.c);
+    if (gen === annoLoadGen) annotations.value = list;
   } catch {
-    annotations.value = [];
+    if (gen === annoLoadGen) annotations.value = [];
   }
 }
 

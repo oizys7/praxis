@@ -486,8 +486,10 @@ class ChatRequest(CamelModel):
 class ChapterAnnotation(CamelModel):
     """章节选区标注（跨端契约 ChapterAnnotation，实际存储在 Rust 侧）。
 
-    quote 是选中的原文片段；comment 可选（纯划线标注 comment 为空串）。
-    id / createdAt / phaseIndex / chapterIndex 为端特有字段（extra）。
+    quote 是选中的原文片段（展示用，固定长度截取）；comment 可选（纯划线标注
+    comment 为空串）。id / createdAt / phaseIndex / chapterIndex 与位置锚点
+    anchorBlock / anchorStart / anchorLength（正文块索引 + 块内去空白偏移 + 长度，
+    可空，旧数据回退 quote 文本匹配）为端特有字段（extra）。
     """
 
     quote: str = Field(..., min_length=1, description="选中的原文片段")

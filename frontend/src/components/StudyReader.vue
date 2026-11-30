@@ -190,7 +190,13 @@ onBeforeUnmount(() => {
 // ---------------- 选区标注 ----------------
 
 /** 浮动「标注」按钮位置与引用文本（null = 无有效选区） */
-const pick = ref<{ x: number; y: number; quote: string } | null>(null);
+const pick = ref<{
+  x: number;
+  y: number;
+  quote: string;
+  /** 单块内选区的位置锚点（跨块/无法定位时为 null，回退 quote 文本匹配） */
+  anchor: { block: number; start: number; length: number } | null;
+} | null>(null);
 /** 评论输入浮层 */
 const annotating = ref(false);
 const comment = ref("");
@@ -274,6 +280,63 @@ function excludeRepeatedHead(content: HTMLElement): void {
  * 从当前窗口选区解析「标注」气泡（无有效选区即收起）。
  * 只响应锚点在中栏内部的选区；跨元素拖拽选区同样成立。
  */
+/** 参与锚点定位的稳定块级选择器（叶子文本块；与高亮重建共用同一口径） */
+const BLOCK_SELECTOR = "p, h2, h3, h4, h5, h6, li, pre, blockquote, td";
+
+/**
+ * 正文叶子块列表：内含其它块的包装层（如 blockquote > p 的 blockquote）
+ * 被剔除，只留真正承載文本的块。列表顺序即锚点 anchorBlock 的块索引。
+ */
+function stableBlocks(content: HTMLElement): HTMLElement[] {
+  return [
+    ...content.querySelectorAll<HTMLElement>(BLOCK_SELECTOR),
+  ].filter((el) => !el.querySelector(BLOCK_SELECTOR));
+}
+
+/**
+ * (node, offset) 在块内去空白流中的序号：文本节点取该点之后第一个有效
+ * 字符；起点落在尾部空白时向后借用下一有效字符；元素容器（选区从块边界
+ * 开始）视为块首。
+ */
+function ownerOffset(index: TextIndex, node: Node, offset: number): number {
+  if (node.nodeType !== Node.TEXT_NODE) return 0;
+  const text = node as Text;
+  for (let i = 0; i < index.owners.length; i++) {
+    const item = index.owners[i]!;
+    if (item.node === text && item.offset >= offset) return i;
+  }
+  // 该文本节点起点之后无有效字符：取它在 owners 中最后一项的下一项
+  let last = -1;
+  for (let i = 0; i < index.owners.length; i++) {
+    if (index.owners[i]!.node === text) last = i;
+  }
+  return last >= 0 ? Math.min(last + 1, index.owners.length) : 0;
+}
+
+/**
+ * 解析单块内选区的位置锚点（块索引 + 块内去空白起点 + 去空白长度）；
+ * 跨块选区/无法定位返回 null（保存时不带锚点，回退 quote 文本匹配）。
+ */
+function selectionAnchor(
+  content: HTMLElement,
+  range: Range,
+): { block: number; start: number; length: number } | null {
+  const blocks = stableBlocks(content);
+  const startEl = ownerElementOf(range.startContainer);
+  const endEl = ownerElementOf(range.endContainer);
+  const startBlock = startEl?.closest<HTMLElement>(BLOCK_SELECTOR) ?? null;
+  const endBlock = endEl?.closest<HTMLElement>(BLOCK_SELECTOR) ?? null;
+  if (!startBlock || startBlock !== endBlock || !blocks.includes(startBlock)) {
+    return null;
+  }
+  const index = buildTextIndex(startBlock);
+  const start = ownerOffset(index, range.startContainer, range.startOffset);
+  const end = ownerOffset(index, range.endContainer, range.endOffset);
+  const length = end - start;
+  if (length <= 0) return null;
+  return { block: blocks.indexOf(startBlock), start, length };
+}
+
 function evaluateSelection() {
   if (annotating.value) return;
   const selection = window.getSelection();
@@ -285,7 +348,9 @@ function evaluateSelection() {
   // 选区两端都必须落在全量正文内，且不落在章节标题（h1）或语义重复导语
   // （data-study-exclude）上：页头标题与正文 h1 是同一文本的两次呈现，
   // 选中它们只会产生错位的标注/引用
-  const content = rootEl.value?.querySelector("[data-study-content]");
+  const content = rootEl.value?.querySelector(
+    "[data-study-content]",
+  ) as HTMLElement | null;
   const range = selection.getRangeAt(0);
   const startEl = ownerElementOf(range.startContainer);
   const endEl = ownerElementOf(range.endContainer);
@@ -309,6 +374,7 @@ function evaluateSelection() {
   pick.value = {
     ...bubblePosition(rect),
     quote: quote.length > QUOTE_MAX ? `${quote.slice(0, QUOTE_MAX)}…` : quote,
+    anchor: selectionAnchor(content, range),
   };
 }
 
@@ -362,6 +428,7 @@ function saveAnnotate() {
     cancelAnnotate();
     return;
   }
+  const { anchor } = pick.value;
   emit("annotate", {
     id: newAnnotationId(),
     phaseIndex: props.phaseIndex,
@@ -369,6 +436,14 @@ function saveAnnotate() {
     quote: pick.value.quote,
     comment: comment.value.trim(),
     createdAt: new Date().toISOString(),
+    // 位置锚点仅在单块内选区存在：重建高亮不再做文本匹配
+    ...(anchor
+      ? {
+          anchorBlock: anchor.block,
+          anchorStart: anchor.start,
+          anchorLength: anchor.length,
+        }
+      : {}),
   });
   annotating.value = false;
   pick.value = null;
@@ -537,11 +612,38 @@ function highlightAnnotations() {
   }
   excludeRepeatedHead(content as HTMLElement);
   if (!props.annotations.length) return;
-  const index = buildTextIndex(content as HTMLElement);
+  // 全篇索引惰性构建：仅存在无锚点/锚点失效的标注时才需要（文本匹配回退）
+  let fullIndex: TextIndex | null = null;
+  const fullIndexFor = (): TextIndex => (fullIndex ??= buildTextIndex(content as HTMLElement));
+  const blocks = stableBlocks(content as HTMLElement);
   for (const annotation of props.annotations) {
     if (!annotation.quote.trim()) continue;
-    const hit = findQuote(index, annotation.quote);
-    if (hit) wrapRange(index.owners, hit.at, hit.len, annotation.id);
+    let hit: { at: number; len: number } | null = null;
+    let owners: TextIndex["owners"] | null = null;
+    const { anchorBlock, anchorStart, anchorLength } = annotation;
+    if (
+      anchorBlock != null &&
+      anchorStart != null &&
+      anchorLength != null &&
+      anchorBlock >= 0 &&
+      anchorBlock < blocks.length &&
+      anchorLength > 0
+    ) {
+      // 位置锚点直达：不再依赖 quote 文本匹配（正文改写后仍精准）
+      const index = buildTextIndex(blocks[anchorBlock]!);
+      const start = anchorStart;
+      const len = Math.min(anchorLength, index.owners.length - start);
+      if (start >= 0 && len > 0) {
+        hit = { at: start, len };
+        owners = index.owners;
+      }
+    }
+    if (!hit) {
+      const index = fullIndexFor();
+      hit = findQuote(index, annotation.quote);
+      owners = index.owners;
+    }
+    if (hit && owners) wrapRange(owners, hit.at, hit.len, annotation.id);
   }
 }
 

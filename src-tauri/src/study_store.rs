@@ -118,11 +118,15 @@ pub async fn save_annotation(
     plan_id: Uuid,
 ) -> Result<(), AgentError> {
     sqlx::query(
-        "INSERT INTO chapter_annotations (id, plan_id, phase_idx, chapter_idx, quote, comment)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO chapter_annotations
+         (id, plan_id, phase_idx, chapter_idx, quote, comment, anchor_block, anchor_start, anchor_length)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          ON CONFLICT (plan_id, phase_idx, chapter_idx, id) DO UPDATE SET
              quote = EXCLUDED.quote,
-             comment = EXCLUDED.comment",
+             comment = EXCLUDED.comment,
+             anchor_block = EXCLUDED.anchor_block,
+             anchor_start = EXCLUDED.anchor_start,
+             anchor_length = EXCLUDED.anchor_length",
     )
     .bind(&annotation.id)
     .bind(plan_id)
@@ -130,6 +134,9 @@ pub async fn save_annotation(
     .bind(i32::try_from(annotation.chapter_index).unwrap_or(0))
     .bind(&annotation.quote)
     .bind(&annotation.comment)
+    .bind(annotation.anchor_block)
+    .bind(annotation.anchor_start)
+    .bind(annotation.anchor_length)
     .execute(pool)
     .await
     .map_err(|e| fail("保存章节标注", e))?;
@@ -144,7 +151,8 @@ pub async fn list_annotations(
     chapter_index: u32,
 ) -> Result<Vec<ChapterAnnotationDef>, AgentError> {
     let rows = sqlx::query(
-        "SELECT id, phase_idx, chapter_idx, quote, comment, created_at
+        "SELECT id, phase_idx, chapter_idx, quote, comment, created_at,
+                anchor_block, anchor_start, anchor_length
          FROM chapter_annotations
          WHERE plan_id = $1 AND phase_idx = $2 AND chapter_idx = $3
          ORDER BY created_at ASC",
@@ -162,6 +170,9 @@ pub async fn list_annotations(
         let chapter_idx: i32 = row.try_get("chapter_idx").map_err(db_err)?;
         let created_at: chrono::DateTime<chrono::Utc> =
             row.try_get("created_at").map_err(db_err)?;
+        let anchor_block: Option<i32> = row.try_get("anchor_block").map_err(db_err)?;
+        let anchor_start: Option<i32> = row.try_get("anchor_start").map_err(db_err)?;
+        let anchor_length: Option<i32> = row.try_get("anchor_length").map_err(db_err)?;
         annotations.push(ChapterAnnotationDef {
             id: row.try_get("id").map_err(db_err)?,
             phase_index: phase_idx.max(0) as u32,
@@ -169,6 +180,9 @@ pub async fn list_annotations(
             quote: row.try_get("quote").map_err(db_err)?,
             comment: row.try_get("comment").map_err(db_err)?,
             created_at: created_at.to_rfc3339(),
+            anchor_block: anchor_block.map(i64::from),
+            anchor_start: anchor_start.map(i64::from),
+            anchor_length: anchor_length.map(i64::from),
         });
     }
     Ok(annotations)

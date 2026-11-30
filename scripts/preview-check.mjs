@@ -161,12 +161,20 @@ async function main() {
       const message = JSON.parse(event.data);
       if (
         message.method === "Runtime.consoleAPICalled" &&
-        message.params?.type === "warning"
+        (message.params?.type === "warning" ||
+          message.params?.type === "error")
       ) {
         consoleWarnings.push(
-          (message.params.args ?? [])
-            .map((arg) => arg.value ?? arg.description ?? "")
-            .join(" "),
+          `[${message.params.type}] ` +
+            (message.params.args ?? [])
+              .map((arg) => arg.value ?? arg.description ?? "")
+              .join(" "),
+        );
+      }
+      if (message.method === "Runtime.exceptionThrown") {
+        const d = message.params?.exceptionDetails ?? {};
+        consoleWarnings.push(
+          `[EXC] ${d.text ?? ""} ${(d.exception?.description ?? "").slice(0, 300)}`,
         );
       }
       if (message.method === "Page.javascriptDialogOpening") {
@@ -2099,6 +2107,35 @@ async function main() {
       ),
     );
 
+
+    // 切章按章加载聊天历史（代际守卫：慢响应不回写新章数据）。上一段
+    // 消息都在计划 B 的 1:2：切 0:0 验证清空、切回 1:2 验证恢复；
+    // 1:2 本就是计划 B 的记忆章节，来回切换不污染后续章节记忆断言
+    await evaluate(
+      "document.querySelector('[data-study-chapter=\"0:0\"]')?.click()",
+    );
+    check(
+      "切章后聊天列表按新章加载（不残留上一章消息）",
+      await waitFor(
+        "document.querySelectorAll('[data-study-chat-message]').length === 0",
+        3000,
+      ),
+    );
+    await evaluate(
+      "document.querySelector('[data-study-chapter=\"1:2\"]')?.click()",
+    );
+    const chatBack = await waitFor(
+      "document.querySelectorAll('[data-study-chat-message]').length >= 3",
+      4000,
+    );
+    check(
+      "切回原章后聊天历史恢复",
+      chatBack,
+      await evaluate(
+        "(() => { return { msgs: document.querySelectorAll('[data-study-chat-message]').length }; })()",
+      ),
+    );
+
     // 跨行引用定位（评审 P1-5）：引用起点跨行内代码节点（reading_minutes
     // 被拆成多个文本节点），逐字面单节点匹配必失败——规范化拼接后应命中
     await evaluate(`(() => {
@@ -2200,6 +2237,73 @@ async function main() {
       3000,
     );
 
+    // ---- 位置锚点：单块选区保存携带锚点，quote 失配后仍按锚点精准高亮 ----
+    await evaluate(`(() => {
+      const root = document.querySelector('[data-study-content]');
+      const p = [...root.querySelectorAll('.markdown-code p')].find((el) => (el.textContent ?? '').includes('reading_minutes'));
+      if (!p || !p.firstChild) return;
+      const range = document.createRange();
+      range.setStart(p.firstChild, 0);
+      range.setEnd(p.firstChild, Math.min(12, p.firstChild.textContent.length));
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      document.body.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    })()`);
+    await waitFor("!!document.querySelector('[data-study-annotate]')", 2000);
+    await evaluate(
+      "document.querySelector('[data-study-annotate] button')?.click()",
+    );
+    await waitFor("!!document.querySelector('[data-study-annotate-pop]')", 2000);
+    await evaluate(`(() => {
+      const input = document.querySelector('[data-study-annotate-pop] textarea');
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      set.call(input, '锚点验证标注');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('[data-study-annotate-save]')?.click();
+    })()`);
+    await waitFor(
+      "document.querySelectorAll('[data-study-annotation-item]').length === 1",
+      3000,
+    );
+    check(
+      "标注保存携带位置锚点（块索引+起点+长度）",
+      await evaluate(
+        "(() => { const store = window.__praxisPreview?.annotationStore; if (!store) return false; const a = [...store.values()].flat().find((x) => x.comment === '锚点验证标注'); return !!a && Number.isInteger(a.anchorBlock) && a.anchorBlock >= 0 && Number.isInteger(a.anchorStart) && a.anchorStart >= 0 && Number.isInteger(a.anchorLength) && a.anchorLength > 0; })()",
+      ),
+    );
+    // 改坏 quote（文本匹配必然失败）→ 切章重载 → 只有锚点分支能重建 mark
+    await evaluate(`(() => {
+      const store = window.__praxisPreview.annotationStore;
+      for (const list of store.values()) {
+        for (const a of list) if (a.comment === '锚点验证标注') a.quote = a.quote + '【正文已改写】';
+      }
+    })()`);
+    await evaluate(
+      "document.querySelector('[data-study-chapter=\"1:0\"]')?.click()",
+    );
+    await sleep(300);
+    await evaluate(
+      "document.querySelector('[data-study-chapter=\"0:0\"]')?.click()",
+    );
+    await waitFor(
+      "!!document.querySelector('[data-study-content] .reader-body')",
+      4000,
+    );
+    check(
+      "quote 失配后仍按位置锚点重建高亮",
+      await waitFor(
+        "(() => { const store = window.__praxisPreview.annotationStore; const a = [...store.values()].flat().find((x) => x.comment === '锚点验证标注'); if (!a) return false; return [...document.querySelectorAll('mark[data-annotation-id]')].some((m) => m.getAttribute('data-annotation-id') === a.id); })()",
+        3000,
+      ),
+    );
+    await evaluate(
+      "document.querySelector('[aria-label^=\"删除标注\"]')?.click()",
+    );
+    await waitFor(
+      "document.querySelectorAll('[data-study-annotation-item]').length === 0",
+      3000,
+    );
     // 章节记忆（评审 P1-6）：按 planId 各自记忆，切换计划回到各自上次章节
     await evaluate(
       "document.querySelector('[data-study-chapter=\"1:0\"]')?.click()",
@@ -2216,10 +2320,14 @@ async function main() {
       "(document.querySelector('[data-study-tree]')?.textContent ?? '').includes('待补齐的一章')",
       6000,
     );
+    const planBBack = await evaluate(
+      "[...document.querySelectorAll('[data-study-chapter]')].find((b) => b.textContent.includes('待补齐的一章'))?.getAttribute('aria-current') === 'true'",
+    );
     check(
       "章节记忆：切回计划 B 回到上次章节",
+      planBBack,
       await evaluate(
-        "[...document.querySelectorAll('[data-study-chapter]')].find((b) => b.textContent.includes('待补齐的一章'))?.getAttribute('aria-current') === 'true'",
+        "(() => { const sel = document.querySelector('[data-study-chapter][aria-current=\"true\"]'); return { current: sel?.getAttribute('data-study-chapter') ?? null, currentText: (sel?.textContent ?? '').slice(0, 20), chapters: document.querySelectorAll('[data-study-chapter]').length }; })()",
       ),
     );
     await evaluate(`(() => {
@@ -2654,6 +2762,17 @@ async function main() {
     consoleWarnings
       .filter((text) => text.includes("Failed to resolve"))
       .slice(0, 2),
+  );
+  check(
+    "无页面错误与未捕获异常",
+    !consoleWarnings.some(
+      (text) => text.startsWith("[EXC]") || text.startsWith("[error]"),
+    ),
+    consoleWarnings
+      .filter(
+        (text) => text.startsWith("[EXC]") || text.startsWith("[error]"),
+      )
+      .slice(0, 3),
   );
   const failed = results.filter((item) => !item.ok);
   console.log(`\n${results.length - failed.length}/${results.length} 项通过`);

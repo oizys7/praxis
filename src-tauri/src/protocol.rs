@@ -693,14 +693,26 @@ pub struct ChatMessageDef {
 
 /// 章节选区标注（契约 ChapterAnnotation）：quote 必填、comment 可选
 /// （纯划线为空串）；id/createdAt/phaseIndex/chapterIndex 为端特有字段（extra）。
+/// anchorBlock/anchorStart/anchorLength 为位置锚点（extra，可空）：标注所在正文
+/// 块索引 + 块内去空白字符偏移 + 去空白长度；旧数据与跨块选区为 NULL，此时
+/// 前端回退 quote 文本匹配定位。quote 仅作展示（固定长度截取），不参与定位。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ChapterAnnotationDef {
     pub id: String,
     pub phase_index: u32,
     pub chapter_index: u32,
-    /// 选中的原文片段
+    /// 选中的原文片段（展示用，固定长度截取）
     pub quote: String,
+    /// 位置锚点：正文块索引（渲染后块元素文档序）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_block: Option<i64>,
+    /// 位置锚点：块内去空白字符起点偏移
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_start: Option<i64>,
+    /// 位置锚点：去空白字符长度
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor_length: Option<i64>,
     /// 标注批注（纯划线为空串）
     #[serde(default)]
     pub comment: String,
@@ -1654,7 +1666,8 @@ mod tests {
         .unwrap();
         assert_eq!(bare, serde_json::json!({"role": "user", "content": "问"}));
 
-        // ChapterAnnotation：quote 必填、comment 缺省空串；端特有字段齐备
+        // ChapterAnnotation：quote 必填、comment 缺省空串；端特有字段齐备；
+        // 位置锚点缺省（None）不序列化，携带时走 camelCase 且往返一致
         let annotation = serde_json::to_value(ChapterAnnotationDef {
             id: "a-1".into(),
             phase_index: 0,
@@ -1662,6 +1675,7 @@ mod tests {
             quote: "所有权在作用域结束时释放".into(),
             comment: "".into(),
             created_at: "2026-11-23T00:00:00Z".into(),
+            ..Default::default()
         })
         .unwrap();
         assert_eq!(annotation["quote"], "所有权在作用域结束时释放");
@@ -1669,9 +1683,32 @@ mod tests {
         assert_eq!(annotation["phaseIndex"], 0);
         assert_eq!(annotation["chapterIndex"], 1);
         assert_eq!(annotation["createdAt"], "2026-11-23T00:00:00Z");
+        assert!(annotation.get("anchorBlock").is_none());
         let parsed: ChapterAnnotationDef =
             serde_json::from_value(serde_json::to_value(&annotation).unwrap()).unwrap();
         assert_eq!(parsed.id, "a-1");
+        assert_eq!(parsed.anchor_block, None);
+
+        let anchored = serde_json::to_value(ChapterAnnotationDef {
+            id: "a-2".into(),
+            phase_index: 0,
+            chapter_index: 1,
+            quote: "所有权".into(),
+            comment: "".into(),
+            created_at: "2026-11-23T00:00:00Z".into(),
+            anchor_block: Some(2),
+            anchor_start: Some(7),
+            anchor_length: Some(3),
+        })
+        .unwrap();
+        assert_eq!(anchored["anchorBlock"], 2);
+        assert_eq!(anchored["anchorStart"], 7);
+        assert_eq!(anchored["anchorLength"], 3);
+        let reparsed: ChapterAnnotationDef =
+            serde_json::from_value(anchored).unwrap();
+        assert_eq!(reparsed.anchor_block, Some(2));
+        assert_eq!(reparsed.anchor_start, Some(7));
+        assert_eq!(reparsed.anchor_length, Some(3));
 
         // ChapterNote：contentMd 空串合法（清空笔记）；updatedAt 走 camelCase
         let note = serde_json::to_value(ChapterNoteDef {

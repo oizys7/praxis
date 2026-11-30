@@ -609,6 +609,9 @@ function createBridge({
   const noteStore = new Map();
   let chatSeq = 1;
 
+  // 自检钩子（仅预览页存在）：preview-check 直读存储断言落盘 payload
+  window.__praxisPreview = { chatStore, annotationStore };
+
   function chapterKey(args) {
     return `${args.planId}:${args.phaseIndex}:${args.chapterIndex}`;
   }

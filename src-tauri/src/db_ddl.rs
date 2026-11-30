@@ -196,6 +196,13 @@ pub(crate) const DDL_CHAPTER_ANNOTATIONS_TABLE: &str =
           PRIMARY KEY (plan_id, phase_idx, chapter_idx, id)
         )";
 
+/// 标注位置锚点三列（幂等演进）：正文块索引 + 块内去空白字符起点 + 去空白长度；
+/// 旧数据与跨块选区为 NULL，读取端回退 quote 文本匹配定位，quote 仅作展示。
+pub(crate) const DDL_CHAPTER_ANNOTATIONS_ANCHOR_COLS: &str = "ALTER TABLE chapter_annotations
+          ADD COLUMN IF NOT EXISTS anchor_block INT,
+          ADD COLUMN IF NOT EXISTS anchor_start INT,
+          ADD COLUMN IF NOT EXISTS anchor_length INT";
+
 /// 章节笔记表：一章至多一行（markdown 全文，空串 = 清空），保存即 upsert。
 pub(crate) const DDL_CHAPTER_NOTES_TABLE: &str = "CREATE TABLE IF NOT EXISTS chapter_notes (
           plan_id UUID NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
@@ -429,10 +436,13 @@ const COMMENT_STATEMENTS: &[&str] = &[
     "COMMENT ON COLUMN chapter_annotations.plan_id IS '所属计划 id（ON DELETE CASCADE）'",
     "COMMENT ON COLUMN chapter_annotations.phase_idx IS '阶段序号（plans 内定位阶段）'",
     "COMMENT ON COLUMN chapter_annotations.chapter_idx IS '章节序号（阶段内定位章节）'",
-    "COMMENT ON COLUMN chapter_annotations.quote IS '选中的原文片段'",
+    "COMMENT ON COLUMN chapter_annotations.quote IS '选中的原文片段（展示用，固定长度截取）'",
     "COMMENT ON COLUMN chapter_annotations.comment IS '标注批注（空串 = 纯划线标注）'",
     "COMMENT ON COLUMN chapter_annotations.created_at IS '创建时间'",
     "COMMENT ON COLUMN chapter_annotations.updated_at IS '修改时间（触发器自动维护）'",
+    "COMMENT ON COLUMN chapter_annotations.anchor_block IS '位置锚点：正文块索引（渲染后块元素文档序，可空）'",
+    "COMMENT ON COLUMN chapter_annotations.anchor_start IS '位置锚点：块内去空白字符起点偏移（可空）'",
+    "COMMENT ON COLUMN chapter_annotations.anchor_length IS '位置锚点：去空白字符长度（可空）'",
     "COMMENT ON TABLE chapter_notes IS '章节笔记表：研读页的章节级 markdown 笔记（一章至多一行，保存即 upsert），随所属计划级联删除'",
     "COMMENT ON COLUMN chapter_notes.plan_id IS '所属计划 id（ON DELETE CASCADE）'",
     "COMMENT ON COLUMN chapter_notes.phase_idx IS '阶段序号（plans 内定位阶段）'",
@@ -486,6 +496,8 @@ pub(crate) const DDL_STATEMENTS: &[&str] = &[
     // 4.8 研读页数据三表（2026-11）：聊天 / 标注 / 笔记，均只依赖 plans 表
     DDL_CHAPTER_CHATS_TABLE,
     DDL_CHAPTER_ANNOTATIONS_TABLE,
+    // 标注位置锚点三列：依赖 chapter_annotations 表先行建表
+    DDL_CHAPTER_ANNOTATIONS_ANCHOR_COLS,
     DDL_CHAPTER_NOTES_TABLE,
     // 5. 任务 18 演进：chapters 正文列 + 退役子表 DROP（统一收尾，
     //    历史 DB 与全新 DB 都收敛到同一终态）

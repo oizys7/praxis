@@ -223,10 +223,17 @@ export interface ChapterAnnotation {
   id: string;
   phaseIndex: number;
   chapterIndex: number;
+  /** 选中的原文片段（展示用，固定长度截取，不参与定位） */
   quote: string;
   comment: string;
   /** ISO 8601 创建时间 */
   createdAt?: string;
+  /** 位置锚点：正文块索引（渲染后块元素文档序）；旧数据/跨块选区缺省，回退 quote 文本匹配 */
+  anchorBlock?: number;
+  /** 位置锚点：块内去空白字符起点偏移 */
+  anchorStart?: number;
+  /** 位置锚点：去空白字符长度 */
+  anchorLength?: number;
 }
 
 /** 章节级 markdown 笔记（一章至多一行；contentMd 空串 = 清空） */
