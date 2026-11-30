@@ -1699,7 +1699,9 @@ async function main() {
         return !!document.querySelector('[data-study-annotate]');
       })()`),
     );
-    await evaluate("document.querySelector('[data-study-annotate] button')?.click()");
+    await evaluate(
+      "document.querySelector('[data-study-annotate] button')?.click()",
+    );
     check(
       "标注评论浮层打开",
       await waitFor(
@@ -1989,7 +1991,9 @@ async function main() {
       return !!document.querySelector('[data-study-quote-chat]');
     })()`);
     check("选区浮现引用按钮（与标注并列）", quoteChatPicked);
-    await evaluate("document.querySelector('[data-study-quote-chat]')?.click()");
+    await evaluate(
+      "document.querySelector('[data-study-quote-chat]')?.click()",
+    );
     check(
       "引用后聊天面板激活且胶囊入输入区",
       await waitFor(
@@ -2044,13 +2048,21 @@ async function main() {
       return !!document.querySelector('[data-study-quote-chat]');
     })()`);
     check("长文本选区浮现引用按钮", longQuotePicked);
-    await evaluate("document.querySelector('[data-study-quote-chat]')?.click()");
+    await evaluate(
+      "document.querySelector('[data-study-quote-chat]')?.click()",
+    );
     check(
       "长引用胶囊入输入区",
-      await waitFor("!!document.querySelector('[data-study-chat-quote]')", 2000),
+      await waitFor(
+        "!!document.querySelector('[data-study-chat-quote]')",
+        2000,
+      ),
     );
     // 上一轮 AI 回答流式未完时 chatSending=true 会禁用发送——先等它结束
-    await waitFor("!document.querySelector('[data-study-chat-streaming]')", 6000);
+    await waitFor(
+      "!document.querySelector('[data-study-chat-streaming]')",
+      6000,
+    );
     await evaluate(`(() => {
       const input = document.querySelector('[data-study-chat-input]');
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -2059,7 +2071,10 @@ async function main() {
     })()`);
     await evaluate("document.querySelector('[aria-label=\"发送\"]').click()");
     // 等 chat-done 落库后再断言折叠状态
-    await waitFor("!document.querySelector('[data-study-chat-streaming]')", 6000);
+    await waitFor(
+      "!document.querySelector('[data-study-chat-streaming]')",
+      6000,
+    );
     check(
       "长引用默认折叠（3 行钳制 + 展开按钮）",
       await waitFor(
@@ -2073,7 +2088,9 @@ async function main() {
         "(() => { const q = [...document.querySelectorAll('[data-study-msg-quote]')].find((q) => q.querySelector('[data-study-msg-quote-toggle]')); const p = q?.querySelector('p'); return !!p && getComputedStyle(p).webkitLineClamp === '3'; })()",
       ),
     );
-    await evaluate("document.querySelector('[data-study-msg-quote-toggle]')?.click()");
+    await evaluate(
+      "document.querySelector('[data-study-msg-quote-toggle]')?.click()",
+    );
     check(
       "点击展开后取消行数钳制",
       await waitFor(
@@ -2128,7 +2145,9 @@ async function main() {
         crossQuote.includes("\n") &&
         (await evaluate("!!document.querySelector('[data-study-annotate]')")),
     );
-    await evaluate("document.querySelector('[data-study-annotate] button')?.click()");
+    await evaluate(
+      "document.querySelector('[data-study-annotate] button')?.click()",
+    );
     await waitFor(
       "!!document.querySelector('[data-study-annotate-pop]')",
       2000,

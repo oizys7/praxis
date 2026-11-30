@@ -282,7 +282,10 @@ const QUOTE_EXPAND_LIMIT = 48;
 const expandedQuoteKey = ref<string | null>(null);
 
 /** 拆出用户消息里的引用与正文输入（无前缀时整段即正文） */
-function splitQuoteContent(content: string): { quote: string | null; text: string } {
+function splitQuoteContent(content: string): {
+  quote: string | null;
+  text: string;
+} {
   if (!content.startsWith(QUOTE_PREFIX)) return { quote: null, text: content };
   const rest = content.slice(QUOTE_PREFIX.length);
   const end = rest.indexOf("」\n\n");
@@ -409,7 +412,9 @@ defineExpose({
               data-study-msg-quote
               class="mb-1.5 rounded-lg border border-primary-foreground/25 bg-background/25 px-2 py-1.5"
             >
-              <div class="flex items-center gap-1 text-[11px] font-medium opacity-80">
+              <div
+                class="flex items-center gap-1 text-[11px] font-medium opacity-80"
+              >
                 <Quote class="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>引用原文</span>
               </div>
@@ -429,13 +434,15 @@ defineExpose({
                 {{ quoteExpanded(message, index) ? "收起引用" : "展开引用" }}
               </button>
             </div>
-            <span
-              v-if="message.role === 'user'"
-              class="whitespace-pre-wrap"
-              >{{ splitQuoteContent(message.content).text }}</span
-            >
+            <span v-if="message.role === 'user'" class="whitespace-pre-wrap">{{
+              splitQuoteContent(message.content).text
+            }}</span>
             <!-- 回答按 Markdown 渲染（与正文同一条 marked→DOMPurify 安全管线） -->
-            <div v-else data-study-chat-md class="chat-markdown text-foreground">
+            <div
+              v-else
+              data-study-chat-md
+              class="chat-markdown text-foreground"
+            >
               <MarkdownContent :content-md="message.content" />
             </div>
           </div>

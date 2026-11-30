@@ -16,7 +16,14 @@ export interface StudyStreamState {
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch, nextTick } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+  nextTick,
+} from "vue";
 import {
   BookOpenText,
   Highlighter,
@@ -253,9 +260,7 @@ function excludeRepeatedHead(content: HTMLElement): void {
   }
   // 正文被 .markdown-code 包裹，firstElementChild 是包装层；从文档序找
   // 第一个标题/段落起跳，跳过开头标题后取其后的第一个段落
-  let node: Element | null = content.querySelector(
-    "h1, h2, h3, h4, h5, h6, p",
-  );
+  let node: Element | null = content.querySelector("h1, h2, h3, h4, h5, h6, p");
   while (node && /^H[1-6]$/.test(node.tagName)) node = node.nextElementSibling;
   if (
     node?.tagName === "P" &&
