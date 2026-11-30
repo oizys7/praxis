@@ -150,7 +150,9 @@ async def test_full_flow_outline_only(monkeypatch):
         assert phase["project"], "轻装项目合入重组"
         for c_index, chapter in enumerate(phase["chapters"]):
             assert chapter["contentMd"] == "", "大纲-only 不产正文"
-            assert chapter["week"] == outline["phases"][p_index]["chapterWeeks"][c_index]
+            assert (
+                chapter["week"] == outline["phases"][p_index]["chapterWeeks"][c_index]
+            )
             assert (
                 chapter["estimatedHours"]
                 == outline["phases"][p_index]["chapterEstimatedHours"][c_index]

@@ -86,7 +86,9 @@ function onSubmit() {
     <!-- 页头：衬线大标题 + 摘行（原 CardHeader 文案上移） -->
     <div class="mb-6">
       <h1 class="page-heading">设置</h1>
-      <p class="page-description">选择适合你的模型，配置会在保存后生效。API Key 仅保存在本机。</p>
+      <p class="page-description">
+        选择适合你的模型，配置会在保存后生效。API Key 仅保存在本机。
+      </p>
     </div>
     <Card>
       <CardContent class="pt-6">

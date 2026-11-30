@@ -1455,10 +1455,7 @@ mod tests {
             ..ChapterDef::default()
         })
         .unwrap();
-        assert!(
-            value.get("week").is_none(),
-            "week=None 不得序列化进 wire"
-        );
+        assert!(value.get("week").is_none(), "week=None 不得序列化进 wire");
         assert!(value.get("estimatedHours").is_none());
 
         // Some 原样走线 + 回转
@@ -1472,10 +1469,9 @@ mod tests {
     /// 空/缺省数组不序列化，旧载荷反序列化为空 vec
     #[test]
     fn outline_phase_payload_carries_chapter_meta_arrays() {
-        let payload: OutlinePhasePayload = serde_json::from_str(
-            r#"{"name":"阶段一","chapterTitles":["甲章"]}"#,
-        )
-        .expect("旧形态大纲载荷应可反序列化");
+        let payload: OutlinePhasePayload =
+            serde_json::from_str(r#"{"name":"阶段一","chapterTitles":["甲章"]}"#)
+                .expect("旧形态大纲载荷应可反序列化");
         assert!(payload.chapter_summaries.is_empty());
         assert!(payload.chapter_key_terms.is_empty());
         assert!(payload.chapter_weeks.is_empty());

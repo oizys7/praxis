@@ -52,7 +52,7 @@ def test_extractor_handles_escapes_and_unicode() -> None:
     raw = r'{"contentMd": "行一\n行二\t缩进 \"引号\" \\ 反斜甲 \u4e00\u8f6c unicode \ud83d\ude00 表情"}'
     deltas = _feed_all(raw, chunk_size=5)
     joined = "".join(deltas)
-    assert "行一\n行二\t缩进 \"引号\" \\ 反斜甲 一转 unicode \U0001f600 表情" == joined
+    assert '行一\n行二\t缩进 "引号" \\ 反斜甲 一转 unicode \U0001f600 表情' == joined
 
 
 def test_extractor_missing_field_yields_nothing() -> None:
@@ -110,9 +110,7 @@ async def test_invoke_chapter_streamed_emits_deltas_and_parses(monkeypatch) -> N
     )
     raw = json.dumps(draft.model_dump(mode="json", by_alias=True), ensure_ascii=False)
     fragments = [raw[i : i + 9] for i in range(0, len(raw), 9)]
-    monkeypatch.setattr(
-        "app.llm.get_chat_model", lambda: _FakeModel(fragments)
-    )
+    monkeypatch.setattr("app.llm.get_chat_model", lambda: _FakeModel(fragments))
 
     deltas: list[str] = []
 

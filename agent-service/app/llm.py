@@ -461,8 +461,16 @@ class _JsonStringFieldStreamExtractor:
                 continue
             if self._escape_pending:
                 self._escape_pending = False
-                simple = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "t": "\t",
-                          "r": "\r", "b": "\b", "f": "\f"}
+                simple = {
+                    '"': '"',
+                    "\\": "\\",
+                    "/": "/",
+                    "n": "\n",
+                    "t": "\t",
+                    "r": "\r",
+                    "b": "\b",
+                    "f": "\f",
+                }
                 if char in simple:
                     self._emit(simple[char])
                 elif char == "u":
@@ -493,7 +501,9 @@ class _JsonStringFieldStreamExtractor:
                 # 高代理：缓冲等低代理配对；等不到就替换符兜底
                 self._surrogate = code
             elif 0xDC00 <= code <= 0xDFFF and self._surrogate >= 0:
-                combined = 0x10000 + ((self._surrogate - 0xD800) << 10) + (code - 0xDC00)
+                combined = (
+                    0x10000 + ((self._surrogate - 0xD800) << 10) + (code - 0xDC00)
+                )
                 self._surrogate = -1
                 self._emit(chr(combined))
             else:
@@ -556,7 +566,9 @@ async def invoke_chapter_streamed(
     try:
         model = get_chat_model()
         bound = model.bind_tools([model_cls])
-    except Exception:  # 工具绑定不支持的极端场景整段兜底（正确性由 invoke_structured 保证）
+    except (
+        Exception
+    ):  # 工具绑定不支持的极端场景整段兜底（正确性由 invoke_structured 保证）
         logger.warning("bind_tools 不可用，章节生成退回整段结构化调用", exc_info=True)
         return await invoke_structured(model_cls, prompt_key, variables)
 
@@ -570,7 +582,9 @@ async def invoke_chapter_streamed(
         try:
             async for chunk in bound.astream(attempt_messages):
                 for tool_call in getattr(chunk, "tool_call_chunks", None) or []:
-                    fragment = tool_call.get("args") if isinstance(tool_call, dict) else None
+                    fragment = (
+                        tool_call.get("args") if isinstance(tool_call, dict) else None
+                    )
                     if fragment:
                         args_parts.append(fragment)
                         extractor.feed(fragment)

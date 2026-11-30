@@ -436,9 +436,7 @@ async function onUpdateStudyDays(planId: string, days: number[]) {
 
     <template v-else>
       <!-- 双栏：左计划进度管理 / 右日历（控件行 + 主体）；窄屏日历在上 -->
-      <div
-        class="grid items-start gap-6 xl:grid-cols-[260px_minmax(0,1fr)]"
-      >
+      <div class="grid items-start gap-6 xl:grid-cols-[260px_minmax(0,1fr)]">
         <!-- 左：计划进度管理（三分类 + 学习日本地暂存编辑入口）。
              min-w-0：行内 truncate 标题的 min-content 会沿块级链撑大隐式
              网格轨道，窄屏把整页顶出视口（评审确认缺陷） -->

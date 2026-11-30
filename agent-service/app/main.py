@@ -244,7 +244,9 @@ async def _stream_chat_events(payload: ChatRequest) -> AsyncIterator[str]:
             {"type": "chatError", "code": "service", "message": str(exc)}
         )
         return
-    except Exception as exc:  # 流内异常必须落终态事件（ruff: E722 由 except Exception 明确）
+    except (
+        Exception
+    ) as exc:  # 流内异常必须落终态事件（ruff: E722 由 except Exception 明确）
         logger.exception("研读聊天意外失败")
         yield _ndjson_line(
             {"type": "chatError", "code": "internal", "message": f"服务内部错误：{exc}"}

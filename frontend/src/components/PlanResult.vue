@@ -68,7 +68,12 @@ const weekBuckets = computed<WeekBucket[]>(() => {
       if (chapter.week == null) return;
       let bucket = map.get(chapter.week);
       if (!bucket) {
-        bucket = { week: chapter.week, chapters: [], hours: 0, hasHours: false };
+        bucket = {
+          week: chapter.week,
+          chapters: [],
+          hours: 0,
+          hasHours: false,
+        };
         map.set(chapter.week, bucket);
       }
       bucket.chapters.push({ title: chapter.title, phaseIndex, chapterIndex });
@@ -160,7 +165,9 @@ const resourceTypeLabels: Record<string, string> = {
 
     <!-- 计划概览（反馈③整卡一体化：渐变 hero + 元信息行 + 概要同层，
          与下方目录/阶段卡共用一套节奏） -->
-    <Card class="overflow-hidden rounded-none border-0 bg-transparent shadow-none">
+    <Card
+      class="overflow-hidden rounded-none border-0 bg-transparent shadow-none"
+    >
       <!-- 页头：衬线大标题 + 元信息行 + 概要（底部 hairline 与正文分隔），
            唯一编排式入场动效挂在这行字上。
            id 供生成终态到达反馈定位（PlanWorkbench 终态 watch 滚动到此） -->

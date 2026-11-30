@@ -183,7 +183,8 @@ pub(crate) const DDL_CHAPTER_CHATS_TABLE: &str = "CREATE TABLE IF NOT EXISTS cha
 
 /// 章节选区标注表：一章多条标注，id 由前端生成（uuid 文本）。
 /// 复合主键 (plan, phase, chapter, id)：保存即 upsert（同 id 编辑回写）。
-pub(crate) const DDL_CHAPTER_ANNOTATIONS_TABLE: &str = "CREATE TABLE IF NOT EXISTS chapter_annotations (
+pub(crate) const DDL_CHAPTER_ANNOTATIONS_TABLE: &str =
+    "CREATE TABLE IF NOT EXISTS chapter_annotations (
           id TEXT NOT NULL,
           plan_id UUID NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
           phase_idx INT NOT NULL,

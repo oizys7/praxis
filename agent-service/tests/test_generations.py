@@ -156,9 +156,7 @@ async def test_plan_event_sequence(monkeypatch):
     # 序列形状：outline → phase×N → done 必为末尾（研读改版：首展不再产章事件）
     outline = events[0]
     phase_events = [e for e in events if e["type"] == "phase"]
-    assert types == (
-        ["outline"] + ["phase"] * len(phase_events) + ["done"]
-    ), types
+    assert types == (["outline"] + ["phase"] * len(phase_events) + ["done"]), types
     assert outline["phaseCount"] >= 2
     assert outline["title"], "outline 事件必须携带计划标题"
     assert len(phase_events) == outline["phaseCount"], "每阶段恰好一条 phase 事件"

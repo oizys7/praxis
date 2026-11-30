@@ -149,9 +149,7 @@ _POINT_FILLER = (
 
 def _week_ranges(weeks: int) -> list[str]:
     """三阶段周区间：seg 均分、区间连续覆盖全部周数（weeks 过小时钳制到合法区间）。"""
-    return [
-        f"第 {start}-{end} 周" for start, end in _phase_week_bounds(weeks)
-    ]
+    return [f"第 {start}-{end} 周" for start, end in _phase_week_bounds(weeks)]
 
 
 def _phase_week_bounds(weeks: int) -> list[tuple[int, int]]:
@@ -171,7 +169,9 @@ def _chapter_weeks(week_start: int, week_end: int, count: int) -> list[int]:
     return [week_start + (index * span) // count for index in range(count)]
 
 
-def _chapter_hours(weekly_hours: int, week_start: int, week_end: int, count: int) -> list[int]:
+def _chapter_hours(
+    weekly_hours: int, week_start: int, week_end: int, count: int
+) -> list[int]:
     """把阶段的可用学时（每周小时 × 阶段周数）均摊到各章，每章至少 1 学时。"""
     span = max(1, week_end - week_start + 1)
     count = max(1, count)
@@ -437,9 +437,7 @@ def build_mock_outline(request: dict[str, Any]) -> dict[str, Any]:
                 ],
                 "chapterKeyTerms": [[title] for title in titles],
                 "chapterWeeks": _chapter_weeks(start, end, len(titles)),
-                "chapterEstimatedHours": _chapter_hours(
-                    hours, start, end, len(titles)
-                ),
+                "chapterEstimatedHours": _chapter_hours(hours, start, end, len(titles)),
                 "projectBrief": stage["projectBrief"],
             }
         )

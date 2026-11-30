@@ -661,12 +661,17 @@ async def test_assemble_outline_only_builds_skeleton(monkeypatch):
         for c_index, chapter in enumerate(phase["chapters"]):
             assert chapter["contentMd"] == "", "大纲-only 不产正文"
             assert chapter["week"] == phase_outline["chapterWeeks"][c_index]
-            assert chapter["estimatedHours"] == phase_outline["chapterEstimatedHours"][c_index]
+            assert (
+                chapter["estimatedHours"]
+                == phase_outline["chapterEstimatedHours"][c_index]
+            )
             assert chapter["summary"] == phase_outline["chapterSummaries"][c_index]
             assert chapter["keyTerms"] == phase_outline["chapterKeyTerms"][c_index]
     assert result["failed_chapter_keys"] == [], "空正文是大纲-only 的合法态，不标失败"
     assert result["pending_phase_indexes"] == []
-    assert result["validation_issues"] == [], "结构校验（阶段/章数/目标/项目/学时）零问题"
+    assert result["validation_issues"] == [], (
+        "结构校验（阶段/章数/目标/项目/学时）零问题"
+    )
     assert plan["glossary"], "术语表由骨架 keyTerms 汇总"
 
 

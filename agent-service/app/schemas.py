@@ -334,7 +334,9 @@ class Chapter(CamelModel):
 
     title: str = Field(..., description="章节标题")
     summary: str = Field(default="", description="章节概述")
-    content_md: str = Field(default="", description="章节 markdown 正文全文；空串=尚未生成")
+    content_md: str = Field(
+        default="", description="章节 markdown 正文全文；空串=尚未生成"
+    )
     kind: str = Field(
         default="concept", description="章型：concept / practice / project / review"
     )
@@ -343,7 +345,9 @@ class Chapter(CamelModel):
     )
     # 大纲分配的周与时长（1..weeks；None=旧数据缺省，wire 上可省略）
     week: int | None = Field(
-        default=None, ge=1, description="本章所在周（1 起始，由大纲按 weeklyHours 分配）"
+        default=None,
+        ge=1,
+        description="本章所在周（1 起始，由大纲按 weeklyHours 分配）",
     )
     estimated_hours: int | None = Field(
         default=None, ge=0, description="本章预计投入学时（由大纲分配）"
@@ -452,7 +456,9 @@ class ChatMessage(CamelModel):
     Rust 落库时生成，Python 的 /api/chat 载荷不携带也不需要。
     """
 
-    role: Literal["user", "assistant"] = Field(..., description="发言方：user / assistant")
+    role: Literal["user", "assistant"] = Field(
+        ..., description="发言方：user / assistant"
+    )
     content: str = Field(..., min_length=1, description="消息文本")
 
 
@@ -605,6 +611,7 @@ class PhaseOutline(CamelModel):
                 except ValueError:
                     continue
         return normalized
+
     # 版本事实（计划级，outline 阶段探测后下发到每个阶段）。重生成必须能读回它，
     # 否则正文里只能写「版本待确认」。用裸 dict 承载：它只在图内与 plans.outline_json
     # 之间流转，不参与响应协议。

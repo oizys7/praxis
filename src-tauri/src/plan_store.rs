@@ -250,10 +250,15 @@ pub async fn seed_outline(
                 .get(j)
                 .map(String::as_str)
                 .unwrap_or("");
-            let key_terms = outline.chapter_key_terms.get(j).cloned().unwrap_or_default();
-            let week = outline.chapter_weeks.get(j).and_then(|w| {
-                i32::try_from(*w).ok()
-            });
+            let key_terms = outline
+                .chapter_key_terms
+                .get(j)
+                .cloned()
+                .unwrap_or_default();
+            let week = outline
+                .chapter_weeks
+                .get(j)
+                .and_then(|w| i32::try_from(*w).ok());
             let estimated_hours = outline
                 .chapter_estimated_hours
                 .get(j)
@@ -1290,9 +1295,11 @@ async fn insert_chapter_row(
     .bind(sqlx::types::Json(&chapter.visualizations))
     .bind(sqlx::types::Json(&chapter.exercises))
     .bind(chapter.week.map(|w| i32::try_from(w).unwrap_or(0)))
-    .bind(chapter
-        .estimated_hours
-        .map(|h| i32::try_from(h).unwrap_or(0)))
+    .bind(
+        chapter
+            .estimated_hours
+            .map(|h| i32::try_from(h).unwrap_or(0)),
+    )
     .fetch_one(&mut **tx)
     .await
     .map_err(|e| fail("写入章节", e))?;
@@ -1399,8 +1406,7 @@ pub async fn load_study_plan(
     .map_err(|e| fail("查询章节列表", e))?
     {
         let week: Option<i32> = crow.try_get("week").map_err(db_err)?;
-        let estimated_hours: Option<i32> =
-            crow.try_get("estimated_hours").map_err(db_err)?;
+        let estimated_hours: Option<i32> = crow.try_get("estimated_hours").map_err(db_err)?;
         chapters_by_phase
             .entry(crow.try_get("phase_id").map_err(db_err)?)
             .or_default()

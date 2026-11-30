@@ -57,7 +57,9 @@ let initializedTheme: MermaidThemeKey | null = null;
  * 按主题加载 mermaid。初始化可重复调用：只有主题变化时才重新 initialize，
  * 已渲染过的图由组件在主题变化 watch 中重新 render。
  */
-function loadMermaid(theme: MermaidThemeKey): Promise<typeof import("mermaid")> {
+function loadMermaid(
+  theme: MermaidThemeKey,
+): Promise<typeof import("mermaid")> {
   if (!mermaidLoader) {
     mermaidLoader = import("mermaid")
       .then((mod) => mod)
@@ -107,9 +109,7 @@ function repairMermaidSource(source: string): string | null {
         (whole, open, text, close) => {
           if (!/[()]/.test(text)) return whole;
           changed = true;
-          const cleaned = text
-            .replace(/\\([()])/g, "$1")
-            .replace(/"/g, "'");
+          const cleaned = text.replace(/\\([()])/g, "$1").replace(/"/g, "'");
           return `${open}"${cleaned}"${close}`;
         },
       );

@@ -861,7 +861,11 @@ async def expand_revision_node(state: AgentState) -> dict[str, Any]:
                 plan_context=build_plan_context(outline, phase_index),
                 review_notes=review_notes_text,
                 on_delta=(
-                    (lambda text: _emit_revision_delta(phase_index, chapter_index, text))
+                    (
+                        lambda text: _emit_revision_delta(
+                            phase_index, chapter_index, text
+                        )
+                    )
                     if revision_writer is not None
                     else None
                 ),

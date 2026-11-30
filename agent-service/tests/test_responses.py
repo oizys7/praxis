@@ -25,7 +25,9 @@ def _plan(*contents: str) -> dict:
 def test_build_response_reports_complete_partial_and_failed_content() -> None:
     """重生成链（regen_scope 存在）沿用正文完整性口径。"""
     scope = {"phase": 0, "chapters": None}
-    assert build_response({"plan": _plan("正文"), "regen_scope": scope}).status == "plan"
+    assert (
+        build_response({"plan": _plan("正文"), "regen_scope": scope}).status == "plan"
+    )
     assert (
         build_response({"plan": _plan("正文", "  "), "regen_scope": scope}).status
         == "partial"
