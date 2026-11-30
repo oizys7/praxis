@@ -1,7 +1,7 @@
 #AOCI-ROOT-MANIFEST: 1
 #Format-Version: cognition-volumes/v1
 #Locale: en-US
-#Project: praxis
-#Global-Invariants: -
+#Project: Praxis: Tauri 2 + Vue 3 learning-roadmap desktop app; Rust shell forwards to a Python FastAPI/LangGraph agent over HTTP; plans and reading data in PostgreSQL, contract in protocol.json.
+#Global-Invariants: All three ends (TS/Rust/Python) must stay field-identical camelCase per protocol/protocol.json; business errors ride HTTP 200 status=error envelopes, only network faults normalize to {code,message,hint}; prompts live only in agent-service/prompts/*.yaml; LLM keys never enter config.json; Python deps go through uv, not pip; chapter_chats ids are synthesized from seq, never a persisted id column.
 #Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
 #Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled
