@@ -170,9 +170,20 @@ function onDocPointerdown(event: PointerEvent) {
   close();
 }
 
-/** 滚动/resize 会让 fixed 弹层与触发器错位，直接关闭最稳妥 */
-function onWinChange() {
-  close();
+/** 滚动/resize 时弹层跟随触发器重新定位（fixed 定位在滚动布局里会错
+   位）；直接关闭会让滚动页面、拖弹层滚动条这些操作意外收起下拉。
+   弹层内部自身滚动不重排（锚定几何不变）；rAF 节流合并同帧高频滚动。*/
+let placeRaf = 0;
+function onWinChange(event: Event) {
+  // resize 派发到 window（非 Node）；scroll 才需要排除弹层内部滚动
+  const isScroll = event.type === "scroll";
+  if (isScroll && listRef.value?.contains(event.target as Node | null)) return;
+  if (placeRaf) return;
+  placeRaf = requestAnimationFrame(() => {
+    placeRaf = 0;
+    if (!open.value) return;
+    place();
+  });
 }
 
 /** 键盘监听常驻：关闭态也要响应触发器上的开启键（↓/Enter/空格）；
@@ -183,6 +194,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener("keydown", onDocKeydown);
+  if (placeRaf) {
+    cancelAnimationFrame(placeRaf);
+    placeRaf = 0;
+  }
   if (open.value) {
     document.removeEventListener("pointerdown", onDocPointerdown, true);
     window.removeEventListener("resize", onWinChange);

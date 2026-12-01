@@ -1630,6 +1630,50 @@ async function main() {
       "Enter 选择后弹层关闭",
       await evaluate("!document.querySelector('[data-select-pop]')"),
     );
+    // 滚动跟随：视口变化（滚动/resize 走同一 onWinChange 路径）时弹层
+    // 重定位而不是关闭；弹层内自身滚动（滚动条拖动）不触发重排/关闭
+    await evaluate(
+      "document.querySelector('[data-study-plan-select]')?.click()",
+    );
+    await waitFor("!!document.querySelector('[data-select-pop]')", 2000);
+    await send("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 700,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await sleep(220);
+    check(
+      "视口变化后弹层保持打开（跟随不关闭）",
+      await evaluate("!!document.querySelector('[data-select-pop]')"),
+    );
+    check(
+      "视口变化后弹层与触发器保持对齐",
+      await evaluate(
+        "(() => { const p = document.querySelector('[data-select-pop]'); const t = document.querySelector('[data-study-plan-select]'); if (!p || !t) return false; const pr = p.getBoundingClientRect(); const tr = t.getBoundingClientRect(); return Math.abs(pr.top - (tr.bottom + 6)) < 4 || Math.abs(pr.bottom + 6 - tr.top) < 4; })()",
+      ),
+    );
+    await send("Emulation.setDeviceMetricsOverride", {
+      width: 1440,
+      height: 1000,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
+    await sleep(150);
+    await evaluate(
+      "(() => { const p = document.querySelector('[data-select-pop]'); if (!p) return false; p.scrollTop += 20; p.dispatchEvent(new Event('scroll', { bubbles: true })); return true; })()",
+    );
+    await sleep(120);
+    check(
+      "弹层内部自身滚动（滚动条拖动）不关闭",
+      await evaluate("!!document.querySelector('[data-select-pop]')"),
+    );
+    // 弹层仍开着：先 Esc 关闭，否则 pickStudyPlan 的首次触发器点击会被
+    // 当成 toggle 关闭弹层，后续选项找不到静默失败
+    await evaluate(
+      "document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+    );
+    await waitFor("!document.querySelector('[data-select-pop]')", 2000);
     await pickStudyPlan("理解 Web");
     check(
       "切换计划章节树更新",
