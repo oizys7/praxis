@@ -1704,8 +1704,7 @@ mod tests {
         assert_eq!(anchored["anchorBlock"], 2);
         assert_eq!(anchored["anchorStart"], 7);
         assert_eq!(anchored["anchorLength"], 3);
-        let reparsed: ChapterAnnotationDef =
-            serde_json::from_value(anchored).unwrap();
+        let reparsed: ChapterAnnotationDef = serde_json::from_value(anchored).unwrap();
         assert_eq!(reparsed.anchor_block, Some(2));
         assert_eq!(reparsed.anchor_start, Some(7));
         assert_eq!(reparsed.anchor_length, Some(3));

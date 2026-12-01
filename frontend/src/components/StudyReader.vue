@@ -288,9 +288,9 @@ const BLOCK_SELECTOR = "p, h2, h3, h4, h5, h6, li, pre, blockquote, td";
  * 被剔除，只留真正承載文本的块。列表顺序即锚点 anchorBlock 的块索引。
  */
 function stableBlocks(content: HTMLElement): HTMLElement[] {
-  return [
-    ...content.querySelectorAll<HTMLElement>(BLOCK_SELECTOR),
-  ].filter((el) => !el.querySelector(BLOCK_SELECTOR));
+  return [...content.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)].filter(
+    (el) => !el.querySelector(BLOCK_SELECTOR),
+  );
 }
 
 /**
@@ -614,7 +614,8 @@ function highlightAnnotations() {
   if (!props.annotations.length) return;
   // 全篇索引惰性构建：仅存在无锚点/锚点失效的标注时才需要（文本匹配回退）
   let fullIndex: TextIndex | null = null;
-  const fullIndexFor = (): TextIndex => (fullIndex ??= buildTextIndex(content as HTMLElement));
+  const fullIndexFor = (): TextIndex =>
+    (fullIndex ??= buildTextIndex(content as HTMLElement));
   const blocks = stableBlocks(content as HTMLElement);
   for (const annotation of props.annotations) {
     if (!annotation.quote.trim()) continue;

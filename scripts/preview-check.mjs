@@ -161,8 +161,7 @@ async function main() {
       const message = JSON.parse(event.data);
       if (
         message.method === "Runtime.consoleAPICalled" &&
-        (message.params?.type === "warning" ||
-          message.params?.type === "error")
+        (message.params?.type === "warning" || message.params?.type === "error")
       ) {
         consoleWarnings.push(
           `[${message.params.type}] ` +
@@ -2107,7 +2106,6 @@ async function main() {
       ),
     );
 
-
     // 切章按章加载聊天历史（代际守卫：慢响应不回写新章数据）。上一段
     // 消息都在计划 B 的 1:2：切 0:0 验证清空、切回 1:2 验证恢复；
     // 1:2 本就是计划 B 的记忆章节，来回切换不污染后续章节记忆断言
@@ -2254,7 +2252,10 @@ async function main() {
     await evaluate(
       "document.querySelector('[data-study-annotate] button')?.click()",
     );
-    await waitFor("!!document.querySelector('[data-study-annotate-pop]')", 2000);
+    await waitFor(
+      "!!document.querySelector('[data-study-annotate-pop]')",
+      2000,
+    );
     await evaluate(`(() => {
       const input = document.querySelector('[data-study-annotate-pop] textarea');
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
@@ -2769,9 +2770,7 @@ async function main() {
       (text) => text.startsWith("[EXC]") || text.startsWith("[error]"),
     ),
     consoleWarnings
-      .filter(
-        (text) => text.startsWith("[EXC]") || text.startsWith("[error]"),
-      )
+      .filter((text) => text.startsWith("[EXC]") || text.startsWith("[error]"))
       .slice(0, 3),
   );
   const failed = results.filter((item) => !item.ok);
