@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive } from "vue";
-import { Check, ChevronDown, LoaderCircle } from "lucide-vue-next";
+import { Check, LoaderCircle } from "lucide-vue-next";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -165,26 +166,14 @@ async function onSubmit() {
         </div>
         <div class="space-y-2 sm:max-w-sm">
           <Label for="level">当前水平</Label>
-          <div class="relative">
-            <select
-              id="level"
-              v-model="form.level"
-              :disabled="props.loading"
-              class="h-11 w-full appearance-none rounded-md border border-input bg-background/70 px-3 pr-10 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-            >
-              <option
-                v-for="option in LEVEL_OPTIONS"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ option.label }}
-              </option>
-            </select>
-            <ChevronDown
-              class="pointer-events-none absolute right-3 top-3.5 h-4 w-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </div>
+          <Select
+            id="level"
+            :model-value="form.level"
+            :options="LEVEL_OPTIONS"
+            :disabled="props.loading"
+            class="h-11 w-full rounded-md border border-input bg-background/70 px-3 text-sm"
+            @update:model-value="form.level = $event as Level"
+          />
         </div>
       </section>
 

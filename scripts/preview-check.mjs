@@ -905,6 +905,26 @@ async function main() {
       ),
     );
     await shot("validation");
+
+    // ---- 表单下拉（Listbox 组件）：弹层样式与选择 ----
+    await evaluate("document.querySelector('#level')?.click()");
+    await waitFor("!!document.querySelector('[data-select-pop]')", 2000);
+    check(
+      "表单下拉弹层为 popover 面板（圆角+边框+阴影）",
+      await evaluate(
+        "(() => { const p = document.querySelector('[data-select-pop]'); return !!p && p.className.includes('bg-popover') && p.className.includes('rounded-lg') && p.className.includes('shadow-lg'); })()",
+      ),
+    );
+    await evaluate(
+      "[...document.querySelectorAll('[data-select-pop] [role=\"option\"]')].find((o) => o.textContent.includes('进阶提升'))?.click()",
+    );
+    await sleep(150);
+    check(
+      "表单下拉选择后触发器文本更新",
+      await evaluate(
+        "document.querySelector('#level')?.textContent.includes('进阶提升')",
+      ),
+    );
     await evaluate(`(() => {
       window.__resultFocusCount = 0;
       document.addEventListener('focusin', (event) => {
@@ -1011,7 +1031,7 @@ async function main() {
     check(
       "去研读跳转研读页并预选计划",
       await waitFor(
-        "document.querySelector('h1')?.textContent.includes('研读') && (document.querySelector('[data-study-plan-select]')?.selectedOptions?.[0]?.textContent ?? '').includes('学习数据可视化')",
+        "document.querySelector('h1')?.textContent.includes('研读') && (document.querySelector('[data-study-plan-select]')?.textContent ?? '').includes('学习数据可视化')",
         8000,
       ),
     );
@@ -1390,7 +1410,25 @@ async function main() {
       await evaluate("!document.querySelector('[role=dialog]')"),
     );
 
-    // 明确日期语义：2026-11-15 周日、18 周三、19 周四，以及跨月 12-01 周二
+    // 明确日期语义：2026-11-15 周日、18 周三、19 周四，以及跨月 12-01 周二。
+    // 日历默认显示当月（viewDate = new Date()），断言不得假设当月：
+    // 先导航到目标月再点格子，否则月初/月末跑批时格子查找落空
+    const gotoMonth = async (year, month) => {
+      for (let i = 0; i < 24; i += 1) {
+        const aria = await evaluate(
+          "document.querySelector('[aria-label*=\"月日历\"]')?.getAttribute('aria-label') ?? ''",
+        );
+        const m = /(\d{4}) 年 (\d{1,2}) 月日历/.exec(aria);
+        if (m && Number(m[1]) === year && Number(m[2]) === month) return true;
+        const forward =
+          !m || year * 12 + month > Number(m[1]) * 12 + Number(m[2]);
+        await evaluate(
+          `document.querySelector('[aria-label="${forward ? "下一月" : "上一月"}"]')?.click()`,
+        );
+        await sleep(400);
+      }
+      return false;
+    };
     const openDayTitle = async (labelPrefix) => {
       await evaluate(
         `document.querySelector('button[aria-label^="${labelPrefix}"]')?.click()`,
@@ -1407,6 +1445,7 @@ async function main() {
       );
       await sleep(250);
     };
+    await gotoMonth(2026, 11);
     const day15 = await openDayTitle("11 月 15 日");
     check("日历星期：11-15 为周日", day15.includes("周日"), day15.slice(0, 40));
     await closeDay();
@@ -1416,10 +1455,7 @@ async function main() {
     const day19 = await openDayTitle("11 月 19 日");
     check("日历星期：11-19 为周四", day19.includes("周四"), day19.slice(0, 40));
     await closeDay();
-    await evaluate(
-      "document.querySelector('[aria-label=\"下一月\"]')?.click()",
-    );
-    await sleep(600);
+    await gotoMonth(2026, 12);
     const dayDec1 = await openDayTitle("12 月 1 日");
     check(
       "日历跨月星期：12-01 为周二",
@@ -1469,7 +1505,7 @@ async function main() {
     check(
       "默认选最近计划",
       await evaluate(
-        "(document.querySelector('[data-study-plan-select]')?.selectedOptions?.[0]?.textContent ?? '').includes('Python 编程')",
+        "(document.querySelector('[data-study-plan-select]')?.textContent ?? '').includes('Python 编程')",
       ),
     );
     check(
@@ -1541,14 +1577,60 @@ async function main() {
       await evaluate("!document.querySelector('[data-study-typewriter]')"),
     );
 
-    // 空章节：自动按需生成 → 打字机渐进 → 完成转 markdown
-    await evaluate(`(() => {
-      const select = document.querySelector('[data-study-plan-select]');
-      const option = [...select.options].find((o) => o.textContent.includes('理解 Web'));
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      set.call(select, option.value);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    // ---- 研读页计划下拉（Listbox 组件）：弹层交互断言 ----
+    /** 打开研读页自定义计划下拉并选择包含指定文本的选项 */
+    async function pickStudyPlan(label) {
+      await evaluate(
+        "document.querySelector('[data-study-plan-select]')?.click()",
+      );
+      await waitFor("!!document.querySelector('[data-select-pop]')", 2000);
+      await evaluate(
+        `[...document.querySelectorAll('[data-select-pop] [role="option"]')].find((o) => o.textContent.includes(${JSON.stringify(label)}))?.click()`,
+      );
+      await sleep(150);
+    }
+    await evaluate(
+      "document.querySelector('[data-study-plan-select]')?.click()",
+    );
+    await waitFor("!!document.querySelector('[data-select-pop]')", 2000);
+    check(
+      "计划下拉弹层在视口内且宽随触发器",
+      await evaluate(
+        "(() => { const p = document.querySelector('[data-select-pop]'); const t = document.querySelector('[data-study-plan-select]'); if (!p || !t) return false; const r = p.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1 && r.width >= t.getBoundingClientRect().width - 1; })()",
+      ),
+    );
+    check(
+      "计划下拉选中项带对勾标记",
+      await evaluate(
+        "(() => { const sel = [...document.querySelectorAll('[data-select-pop] [role=\"option\"]')].find((o) => o.getAttribute('aria-selected') === 'true'); return !!sel && !!sel.querySelector('svg'); })()",
+      ),
+    );
+    await evaluate(
+      "document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+    );
+    check(
+      "Esc 关闭计划下拉弹层",
+      await waitFor("!document.querySelector('[data-select-pop]')", 2000),
+    );
+    await evaluate(
+      "document.querySelector('[data-study-plan-select]').focus()",
+    );
+    await evaluate(
+      "document.querySelector('[data-study-plan-select]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))",
+    );
+    check(
+      "ArrowDown 键盘打开下拉",
+      await waitFor("!!document.querySelector('[data-select-pop]')", 2000),
+    );
+    await evaluate(
+      "document.querySelector('[data-study-plan-select]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))",
+    );
+    await sleep(150);
+    check(
+      "Enter 选择后弹层关闭",
+      await evaluate("!document.querySelector('[data-select-pop]')"),
+    );
+    await pickStudyPlan("理解 Web");
     check(
       "切换计划章节树更新",
       await waitFor(
@@ -2136,13 +2218,7 @@ async function main() {
 
     // 跨行引用定位（评审 P1-5）：引用起点跨行内代码节点（reading_minutes
     // 被拆成多个文本节点），逐字面单节点匹配必失败——规范化拼接后应命中
-    await evaluate(`(() => {
-      const select = document.querySelector('[data-study-plan-select]');
-      const option = [...select.options].find((o) => o.textContent.includes('Python 编程'));
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      set.call(select, option.value);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await pickStudyPlan("Python 编程");
     await waitFor(
       "(document.querySelector('[data-study-tree]')?.textContent ?? '').includes('先让程序跑起来')",
       6000,
@@ -2310,13 +2386,7 @@ async function main() {
       "document.querySelector('[data-study-chapter=\"1:0\"]')?.click()",
     );
     await sleep(400);
-    await evaluate(`(() => {
-      const select = document.querySelector('[data-study-plan-select]');
-      const option = [...select.options].find((o) => o.textContent.includes('理解 Web'));
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      set.call(select, option.value);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await pickStudyPlan("理解 Web");
     await waitFor(
       "(document.querySelector('[data-study-tree]')?.textContent ?? '').includes('待补齐的一章')",
       6000,
@@ -2331,13 +2401,7 @@ async function main() {
         "(() => { const sel = document.querySelector('[data-study-chapter][aria-current=\"true\"]'); return { current: sel?.getAttribute('data-study-chapter') ?? null, currentText: (sel?.textContent ?? '').slice(0, 20), chapters: document.querySelectorAll('[data-study-chapter]').length }; })()",
       ),
     );
-    await evaluate(`(() => {
-      const select = document.querySelector('[data-study-plan-select]');
-      const option = [...select.options].find((o) => o.textContent.includes('Python 编程'));
-      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      set.call(select, option.value);
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`);
+    await pickStudyPlan("Python 编程");
     await waitFor(
       "(document.querySelector('[data-study-tree]')?.textContent ?? '').includes('先让程序跑起来')",
       6000,

@@ -119,7 +119,8 @@ function onSubmit() {
                 PROVIDER_OPTIONS.map((p) => ({ value: p.id, label: p.label }))
               "
               @update:model-value="
-                (v: string) => onProviderChange(v as LlmProvider)
+                (v: string | number | null) =>
+                  onProviderChange(v as LlmProvider)
               "
             />
             <p class="text-xs text-muted-foreground">

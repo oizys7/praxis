@@ -217,6 +217,42 @@
       background-color: transparent;
     }
   }
+  /* Select 弹层出入场（ui/select/Select.vue）：150ms 淡入 + 轻位移，
+     向下展开自上方位移，data-drop-up（向上展开）反向；尊重减弱动效 */
+  .select-pop-panel {
+    transform-origin: top center;
+    animation: select-pop-in 0.15s ease-out;
+  }
+  .select-pop-panel[data-drop-up] {
+    transform-origin: bottom center;
+    animation-name: select-pop-in-up;
+  }
+  @keyframes select-pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes select-pop-in-up {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .select-pop-panel,
+    .select-pop-panel[data-drop-up] {
+      animation: none;
+    }
+  }
   /* 标注持久高亮：StudyReader 高亮引擎 splitText 动态包裹 mark（v-html
      内容，样式必须全局）；半透明荧光黄明暗两主题均可读，跨行 clone 圆角 */
   mark.annotation-mark {

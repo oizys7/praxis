@@ -22,6 +22,7 @@ import {
   RotateCcw,
   TriangleAlert,
 } from "lucide-vue-next";
+import { Select } from "@/components/ui/select";
 import {
   normalizeError,
   regeneratePlan,
@@ -76,6 +77,11 @@ const readerFocused = inject("readerFocused", ref(false));
 const tocOpen = ref(false);
 /** 目录面板（打开后焦点移入，Esc 与键盘导航随即可用） */
 const tocPanelEl = ref<HTMLElement | null>(null);
+/** 字号下拉选项（Select 弹层用；原始 number 回传，保持 model 类型） */
+const READER_FONT_SIZES = [16, 17, 18, 19, 20].map((size) => ({
+  value: size,
+  label: `${size} px`,
+}));
 const storedFontSize = Number(localStorage.getItem("praxis.readerFontSize"));
 const readerFontSize = ref(
   [16, 17, 18, 19, 20].includes(storedFontSize) ? storedFontSize : 17,
@@ -705,19 +711,13 @@ function skeletonChapterSuffix(
         >
           <label class="flex items-center gap-2 text-xs text-muted-foreground">
             <span class="hidden sm:inline">字号</span>
-            <select
-              v-model.number="readerFontSize"
+            <Select
+              :model-value="readerFontSize"
+              :options="READER_FONT_SIZES"
               aria-label="正文字号"
               class="h-10 rounded-lg border bg-card px-2 text-sm text-foreground"
-            >
-              <option
-                v-for="size in [16, 17, 18, 19, 20]"
-                :key="size"
-                :value="size"
-              >
-                {{ size }} px
-              </option>
-            </select>
+              @update:model-value="readerFontSize = $event as number"
+            />
           </label>
           <Button
             variant="ghost"

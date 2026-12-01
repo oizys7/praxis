@@ -33,6 +33,7 @@ import {
   saveAnnotation,
   sendChatMessage,
 } from "@/composables/useStudy";
+import { Select } from "@/components/ui/select";
 import ReaderSettings from "@/components/ReaderSettings.vue";
 import StudyPanel from "@/components/StudyPanel.vue";
 import StudyReader, {
@@ -145,10 +146,14 @@ async function choosePlan(
   }
 }
 
-/** 计划下拉切换：直接取事件值，不依赖 v-model 指令的更新时序 */
-function onPlanSelect(event: Event) {
-  const planId = (event.target as HTMLSelectElement).value;
-  if (planId) void choosePlan(planId);
+/** 计划下拉选项（Select 组件的 {value,label} 形状） */
+const planOptions = computed(() =>
+  plans.value.map((plan) => ({ value: plan.id, label: plan.title })),
+);
+
+/** 计划下拉切换：Select 组件在赋值后同步 emit，直接取值换计划 */
+function onPlanSelect(planId: string | number | null) {
+  if (typeof planId === "string" && planId) void choosePlan(planId);
 }
 
 function selectChapter(p: number, c: number) {
@@ -849,18 +854,15 @@ function onDocKeydown(event: KeyboardEvent) {
           <label for="study-plan-select" class="text-xs text-muted-foreground"
             >选择计划</label
           >
-          <select
+          <Select
             id="study-plan-select"
-            v-model="selectedPlanId"
             data-study-plan-select
-            class="mt-1 h-9 w-full rounded-lg border bg-card px-2 text-sm"
+            :model-value="selectedPlanId"
+            :options="planOptions"
             aria-label="选择计划"
-            @change="onPlanSelect"
-          >
-            <option v-for="plan in plans" :key="plan.id" :value="plan.id">
-              {{ plan.title }}
-            </option>
-          </select>
+            class="mt-1 h-9 w-full rounded-lg border bg-card px-2 text-sm"
+            @update:model-value="onPlanSelect"
+          />
         </div>
         <nav
           class="min-h-0 flex-1 overflow-y-auto px-2 py-3"
