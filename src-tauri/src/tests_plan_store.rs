@@ -133,7 +133,7 @@ async fn test_upsert_phase_status_derived_from_chapter_content(pool: PgPool) {
     );
 }
 
-/// 建表（与生产首连同一套幂等 DDL）
+/// 建表（与生产首连同一套 sqlx 迁移；重复调用时已应用版本自动跳过）
 async fn prepare_schema(pool: &PgPool) {
     db::ensure_schema(pool).await.expect("ensure_schema 失败");
 }
@@ -939,7 +939,12 @@ async fn test_ensure_schema_converges_child_tables_dropped(pool: PgPool) {
     }
     assert_eq!(count(&pool, "concepts").await, 0);
 
-    // 重跑首连 DDL：与全新库一样收敛——四张子表 DROP，chapters 附上了 content_md
+    // 模拟升级前旧库：清除迁移版本记录（旧库无 _sqlx_migrations 表），
+    // 重跑迁移即等价旧库首跑 0001 基线——四张子表 DROP 收敛，chapters 附上 content_md
+    sqlx::query("DELETE FROM _sqlx_migrations")
+        .execute(&pool)
+        .await
+        .unwrap();
     prepare_schema(&pool).await;
     for table in ["concepts", "knowledge_points", "diagrams", "deep_dives"] {
         let exists: bool = sqlx::query_scalar(

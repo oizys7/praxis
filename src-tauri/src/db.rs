@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use sqlx::migrate::Migrator;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{PgPool, Row};
 use tokio::sync::Mutex;
@@ -123,11 +124,17 @@ pub async fn pool(config: &DbConfig) -> Result<PgPool, AgentError> {
     Ok(pool)
 }
 
-/// 首连建表/演进（幂等）：全部 DDL 统一管理在 db_ddl 模块（含任务 13 的
-/// 两级状态机与生成上下文列），本函数仅委托执行。
-/// pub(crate)：plan_store 集成测试（tests_plan_store）复用同一套 DDL。
+/// 首连建表/演进：sqlx 版本化迁移（migrations/0001_baseline.sql 起）。
+/// V1（0001_baseline.sql）为旧收敛式 DDL（原 db_ddl.rs 常量数组）的平移基线，全部语句幂等，
+/// 已部署旧库首跑安全收敛并落版本记录；此后演进一律新增 V2+ 文件，
+/// sqlx 记录版本与 checksum，只跑增量、断点续跑，支持不可幂等变更。
+/// pub(crate)：plan_store 集成测试（tests_plan_store）复用同一套迁移。
 pub(crate) async fn ensure_schema(pool: &PgPool) -> Result<(), AgentError> {
-    crate::db_ddl::run(pool).await
+    static MIGRATOR: Migrator = sqlx::migrate!(); // ./migrations（相对 src-tauri/Cargo.toml）
+    MIGRATOR
+        .run(pool)
+        .await
+        .map_err(|e| AgentError::Db(format!("执行数据库迁移失败：{e}")))
 }
 
 /// 操作失败统一记录日志并转 Db 错误（op 为中文动作名，直接拼进用户可见消息；
